@@ -1,0 +1,166 @@
+{
+ "AUDIT_EXTRACT": {
+  "version": 1,
+  "fingerprint": "1bcfebf3781b106a"
+ },
+ "AUDIT_EXTRACT_VERIFY": {
+  "version": 1,
+  "fingerprint": "1d4eaff1f81700ec"
+ },
+ "AUDIT_SCREEN": {
+  "version": 1,
+  "fingerprint": "fe7925c214a9e244"
+ },
+ "CONSISTENCY": {
+  "version": 1,
+  "fingerprint": "a55582de3cc0d59d"
+ },
+ "DECOMPOSE": {
+  "version": 1,
+  "fingerprint": "9ed51ba45154b882"
+ },
+ "ELIGIBILITY_VERIFY": {
+  "version": 1,
+  "fingerprint": "3a947b73f4d3984b"
+ },
+ "EXTRACT": {
+  "version": 1,
+  "fingerprint": "b8b7fb13045174a3"
+ },
+ "EXTRACT_MERGE": {
+  "version": 1,
+  "fingerprint": "6d96d010733e20c1"
+ },
+ "FEEDBACK_APPLY": {
+  "version": 1,
+  "fingerprint": "51a90b951b6c485d"
+ },
+ "FEEDBACK_VERIFY": {
+  "version": 1,
+  "fingerprint": "6f834c81bbc627d9"
+ },
+ "FIELD_JUDGE": {
+  "version": 1,
+  "fingerprint": "1ed73363b3ca1cc3"
+ },
+ "FIGURE_READ": {
+  "version": 1,
+  "fingerprint": "738a5eb256b73179"
+ },
+ "IMPACT": {
+  "version": 1,
+  "fingerprint": "9018c2c9f3877fb4"
+ },
+ "INJECT_FALSE_FEEDBACK": {
+  "version": 1,
+  "fingerprint": "a2c9e3fa013191eb"
+ },
+ "INJECT_OVERGEN": {
+  "version": 1,
+  "fingerprint": "3d98d27bb2642d2d"
+ },
+ "JUDGE_GENUINE": {
+  "version": 1,
+  "fingerprint": "888f7ccfcbbcf3a6"
+ },
+ "JUDGE_MATCH": {
+  "version": 1,
+  "fingerprint": "574d75d99a194a5c"
+ },
+ "JUDGE_REVISION": {
+  "version": 1,
+  "fingerprint": "b51264898d56e939"
+ },
+ "JUDGE_UNCHANGED": {
+  "version": 1,
+  "fingerprint": "a8f51bb5d9653350"
+ },
+ "LOCATE": {
+  "version": 1,
+  "fingerprint": "c754b64170a513a0"
+ },
+ "PLAN": {
+  "version": 1,
+  "fingerprint": "401e91ee2c87ec5a"
+ },
+ "PLAN_REVISE": {
+  "version": 1,
+  "fingerprint": "73bc9676257f0cd4"
+ },
+ "REPAIR": {
+  "version": 1,
+  "fingerprint": "5a2c410e52ade0b2"
+ },
+ "REVIEWER_TASK": {
+  "version": 1,
+  "fingerprint": "baa6deb9e94f1575"
+ },
+ "REVISE_DEPENDENT": {
+  "version": 1,
+  "fingerprint": "771b24a0ab7540c1"
+ },
+ "ROB": {
+  "version": 1,
+  "fingerprint": "99541fd80fc38be0"
+ },
+ "ROB_VERIFY": {
+  "version": 1,
+  "fingerprint": "2d3725acef707b70"
+ },
+ "SCREEN": {
+  "version": 1,
+  "fingerprint": "cc55aeca1b411f70"
+ },
+ "SCREEN_VERIFY": {
+  "version": 1,
+  "fingerprint": "0d70987f7f06e6d3"
+ },
+ "SCREEN_VERIFY_BLIND": {
+  "version": 1,
+  "fingerprint": "f6648df2d873f2e7"
+ },
+ "SEARCH_QUERY": {
+  "version": 1,
+  "fingerprint": "27802f318a3c3917"
+ },
+ "SEARCH_REFINE": {
+  "version": 1,
+  "fingerprint": "e8d9b2ae94c4e295"
+ },
+ "SEARCH_SESSION": {
+  "version": 1,
+  "fingerprint": "5fbe1f5cee393baa"
+ },
+ "SEARCH_VARIANTS": {
+  "version": 1,
+  "fingerprint": "30abbb0610b10a52"
+ },
+ "SOURCE_CHECK": {
+  "version": 1,
+  "fingerprint": "b20a4a954934353d"
+ },
+ "SYNTH": {
+  "version": 1,
+  "fingerprint": "1dec0c2cd0ce53bf"
+ },
+ "SYNTH_INTEGRATE": {
+  "version": 1,
+  "fingerprint": "5a5082644ca6a096"
+ },
+ "SYNTH_POOLED": {
+  "version": 1,
+  "fingerprint": "859f0bd00f3a707c"
+ },
+ "SYNTH_REPAIR": {
+  "version": 1,
+  "fingerprint": "97179996b71b0aa0"
+ },
+ "SYNTH_UNPOOLED": {
+  "version": 1,
+  "fingerprint": "e8bd4f3e0d4bc073"
+ },
+ "SYNTH_VERIFY": {
+  "version": 1,
+  "fingerprint": "4656276c0dfabb2d"
+ }
+}

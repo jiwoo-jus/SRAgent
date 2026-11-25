@@ -32,6 +32,17 @@ def refine(ctx, query: str, instruction: str) -> dict:
         return search.refine_query(ctx, _protocol(ctx), query, instruction)
 
 
+@operation("search.plan_session", "search", "llm")
+def plan_session(ctx, query: str, instruction: str) -> dict:
+    """Work out a change with the agent trying queries on PubMed (counts and titles); the query it proposes is a draft."""
+    from ..stages import search
+    if not query or not instruction:
+        raise ValueError("a query and a request are needed")
+    with ctx.at("search"):
+        r = search.plan_session(ctx, _protocol(ctx), query, instruction)
+    return {"message": f"{len(r['tried'])} queries tried on PubMed; proposed: {r['count']} hits", **r}
+
+
 @operation("search.count", "search", "read")
 def count(ctx, query: str) -> dict:
     """PubMed hit count of any query (no model call); kept as the draft."""

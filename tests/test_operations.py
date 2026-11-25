@@ -539,7 +539,7 @@ NOT_IN_04 = {"edit.dependents_fine", "eligibility.decide_many", "feedback.clarif
              "protocol.draft", "report.render", "eligibility.decide", "update_all",
              "screen.rerun_all", "eligibility.rerun_all", "extract.rerun_all", "rob.rerun_all", "synthesis.rerun_all",
              "extract.export_rows", "extract.studies", "extract.read_figures", "synthesis.meta_analysis",
-             "synthesis.refresh_pooled", "screen.audit", "extract.audit", "report.manuscript", "report.inventory", "search.bibliography"}
+             "synthesis.refresh_pooled", "screen.audit", "extract.audit", "search.plan_session", "report.manuscript", "report.inventory", "search.bibliography"}
 
 
 def test_the_operations_are_the_registry():

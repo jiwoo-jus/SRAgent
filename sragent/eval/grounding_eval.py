@@ -9,6 +9,8 @@ H6   External databases (RxNorm, PubChem, ChEMBL, MONDO) validate correctly extr
 """
 from __future__ import annotations
 
+from .. import prompts
+
 import random
 from collections import Counter, defaultdict
 
@@ -17,15 +19,6 @@ from ..context import Ctx
 from ..evidence import grounding_summary
 from .common import Judge, short
 
-FIELD_JUDGE = """For each extracted item, decide whether the VALUE is fully supported by its EVIDENCE
-(the source sentences the extractor cited, with their location in the paper).
-
-{items}
-
-Return JSON: {{"items": [{{"name": str, "label": "supported"|"partially_supported"|"unsupported"|"no_evidence",
-              "issue": str}}]}}
-"partially_supported": the evidence supports the core value, but a number, unit, qualifier or
-population in the value is missing from / different from the evidence."""
 
 
 def _perturb(term: str, rnd: random.Random) -> list[tuple[str, str]]:
@@ -83,7 +76,7 @@ def run(ctx: Ctx, judge: Judge, max_studies: int = 15) -> dict:
                  for k, v in n["data"]["fields"].items() if not v["value"].strip().upper().startswith("NR")]
         if not items:
             continue
-        res = judge("field_support", FIELD_JUDGE.format(items="\n".join(items)), "items", {"rid": rid})
+        res = judge("field_support", prompts.FIELD_JUDGE.format(items="\n".join(items)), "items", {"rid": rid})
         for it in res.get("items", []):
             field_labels.setdefault(rid, {})[it.get("name")] = it.get("label")
             labels[it.get("label")] += 1

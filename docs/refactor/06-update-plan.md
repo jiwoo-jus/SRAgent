@@ -429,6 +429,36 @@ retries is recorded on the full text (`fetch_error`), and the next Full texts ru
 | 25 | Feedback agent that can read sources | Only if a benchmark shows it helps |
 | 26 | Planning sessions for protocol and search | Lowest priority |
 
+**Status (2026-11-25): built and tested offline; 24 and 25 are off until a benchmark shows they help.**
+
+- 23: every prompt is a named, versioned template (`prompts.Prompt`, 41 of them; the figure-reading prompt and the
+  grounding judge moved into prompts.py). A template declares its inputs (its placeholders: a missing or an
+  unexpected one is an error); a rendered prompt keeps its name and version, every call records it in usage.jsonl
+  (`"prompt": "SCREEN@1"`), and the test mock answers by name (`template_of`), no longer by phrases of the text.
+  `tests/golden/prompts.json` holds a fingerprint of each version: a changed text whose version was not raised
+  fails `test_prompts_are_named_versioned_templates`. Not done as 04 §7 proposed: the version is not part of the
+  cache key. The key already holds the whole text, so a changed prompt is never answered from the cache, and adding
+  the version would only have thrown away every cached answer once.
+- Tools (`sragent/tools.py`, `LLM.chat_tools`): one request may call tools before it answers. The model asks for a
+  tool, sees its result, and so on; after 8 calls it is asked for its answer without tools. Every step is a call,
+  checked against the budget and booked to its stage with its prompt; the answer and what was called are cached.
+  The assistant turn goes back as it came, thinking blocks included, with every result in one message. Only the
+  anthropic provider calls tools; another provider gets the prompt alone. Not yet run against the real API.
+- 24: `pipeline.evidence_locator` (off): the extractor may look up sentences anywhere in the paper
+  (`find_sentences`, `read_section`); what it looked up is kept on the extraction (`evidence_lookups`).
+- 25: `feedback.agent` (off): checking a comment, the feedback verifier may read any paper, any output and what
+  depends on it (`find_sentences`, `read_section`, `get_output`, `list_dependents`); what it read is kept with the
+  proposal (`trace`). Only the check of the feedback reads; the revisions after it are as before.
+- 26: a planning session for the search (`search.plan_session`, "Work it out on PubMed" beside Ask on the Search
+  page, a job): the agent counts queries on PubMed and looks at the titles they find (`pubmed_count`,
+  `pubmed_sample`) before it proposes one; what it tried is kept in the strategy's conversation and shown in the job
+  log; the query is a draft the team confirms. No session for the protocol: its criteria are judged per record, and
+  a PubMed count cannot test them.
+- Tests: `test_prompts_are_named_versioned_templates`, `test_a_request_can_call_tools_before_it_answers`,
+  `test_the_feedback_agent_reads_sources_and_the_search_session_tries_queries`.
+- To measure (paid; cost first): 24 with the grounding evaluation on the check 31 benchmark, extraction with and
+  without the locator; 25 with Claim 2 (planted errors), the feedback agent on and off.
+
 ## Chunk I · OpenAI and Google parity (build is free; checks need those API keys)
 
 | # | Item |
@@ -458,7 +488,7 @@ and sFlt-1/PlGF (cells and clinical trials) as the first outcome groups to pool.
 
 ## Order
 
-**A → B → C → D → E → F → G → H → I**; J ran alongside: J1-J6 done; what is left is under J5, "Still to do". A to G are done; H is next.
+**A → B → C → D → E → F → G → H → I**; J ran alongside: J1-J6 done; what is left is under J5, "Still to do". A to H are done (24 and 25 off until measured); I is next.
 
 | Dependency | Why |
 |---|---|

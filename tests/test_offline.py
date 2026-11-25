@@ -3818,3 +3818,103 @@ def test_a_declined_summary_keeps_the_groups_written(tmp_path, monkeypatch):
     monkeypatch.setattr(ctx, "log", lambda m: lines.append(m))
     out = synthesis._grouped(ctx, {"field": "outcome_data"})
     assert [s["text"] for s in out] == ["a pooled statement"] and any("the groups not pooled" in l for l in lines)
+
+
+def test_prompts_are_named_versioned_templates(tmp_path):
+    """Every prompt is a named, versioned template (prompts.Prompt): its inputs are its placeholders, a rendered
+    prompt names it, every call records it in usage.jsonl, and a changed text without a raised version fails here
+    (tests/golden/prompts.json; update with SRAGENT_UPDATE_GOLDEN=1 after raising the version)."""
+    import os
+    import pytest
+    from sragent import pipeline, prompts
+    snap_path = ROOT / "tests" / "golden" / "prompts.json"
+    snap = json.loads(snap_path.read_text())
+    reg = prompts.registry()
+    if os.environ.get("SRAGENT_UPDATE_GOLDEN"):
+        for n, p in reg.items():
+            old = snap.get(n)
+            assert not old or p.version > old["version"] or p.fingerprint == old["fingerprint"], f"{n}: raise its version"
+        snap_path.write_text(json.dumps({n: {"version": p.version, "fingerprint": p.fingerprint} for n, p in sorted(reg.items())}, indent=1) + "\n")
+        snap = json.loads(snap_path.read_text())
+    for n, p in reg.items():
+        assert p.name == n and n in snap, f"{n}: a new prompt; record it with SRAGENT_UPDATE_GOLDEN=1"
+        old = snap[n]
+        assert p.version >= old["version"], f"{n}: its version went down"
+        if p.version == old["version"]:
+            assert p.fingerprint == old["fingerprint"], f"{n}: the text changed; raise its version (prompts.py) and update the snapshot"
+    r = prompts.SEARCH_REFINE.format(protocol="p", synonyms="s", current="q", current_count=1, instruction="i")
+    assert r.prompt == "SEARCH_REFINE@1" and r.startswith("Revise this PubMed query")
+    with pytest.raises(KeyError, match="missing instruction"):
+        prompts.SEARCH_REFINE.format(protocol="p", synonyms="s", current="q", current_count=1)
+    with pytest.raises(KeyError, match="not an input: extra"):
+        prompts.SEARCH_REFINE.format(protocol="p", synonyms="s", current="q", current_count=1, instruction="i", extra=1)
+    ctx = make_ctx(tmp_path)
+    pipeline.run(ctx, until="screen")
+    rows = [json.loads(l) for l in (ctx.run_dir / "usage.jsonl").read_text().splitlines()]
+    assert {r.get("prompt") for r in rows} >= {"PLAN@1", "SEARCH_QUERY@1", "SCREEN@1"}
+
+
+def _tool_mock(script):
+    """A mock that, asked with tools, calls the tools in `script` (template name -> [(tool, input), ...]) one per step,
+    then answers as the plain mock would for the original prompt."""
+    import mock_llm
+
+    def fn(messages, mode):
+        first = [m for m in messages if m["role"] != "user"][:1] + [next(m for m in messages if m["role"] == "user")]
+        name = mock_llm.template_of(first)
+        done = sum(1 for m in messages if m["role"] == "user" and str(m["content"]).startswith("TOOL RESULT"))
+        steps = script.get(name) or []
+        if mode == "tools" and done < len(steps) and not str(messages[-1]["content"]).startswith("No more tool calls"):
+            t, args = steps[done]
+            return json.dumps({"tool": t, "input": args})
+        return mock_llm.mock_fn(first, "json")
+    return fn
+
+
+def test_a_request_can_call_tools_before_it_answers(tmp_path, monkeypatch):
+    """LLM.chat_tools (04 §7): the model calls a tool, sees its result, answers; every step is a call booked to the
+    stage; after TOOL_STEPS calls it is asked for its answer; the answer and the trace are cached."""
+    from sragent import pipeline, prompts, tools
+    from sragent.llm import LLM
+    monkeypatch.setattr(sys.modules[__name__], "mock_fn", _tool_mock({"EXTRACT": [("find_sentences", {"query": "trough"})]}))
+    ctx = make_ctx(tmp_path, extra_cfg={"pipeline": {"evidence_locator": True}})
+    pipeline.run(ctx, until="extract")
+    st = ctx.store
+    ext = st.get("ext:1001")["data"]
+    assert ext["evidence_lookups"] == [{"tool": "find_sentences", "input": {"query": "trough"}}] and ext["fields"]
+    rows = [json.loads(l) for l in (ctx.run_dir / "usage.jsonl").read_text().splitlines() if '"extract"' in l]
+    assert len(rows) == 2 * len(st.included_ids()) and all(r["prompt"] == "EXTRACT@1" for r in rows)   # a tool step, the answer
+    hits = tools.find_sentences(st, "1001", "trough concentrations")
+    assert hits.startswith("[s") and "Trough" in hits and "no sentence" in tools.find_sentences(st, "1001", "zebrafish")
+    assert "the sections are" in tools.read_section(st, "1001", "nowhere") and "Emicizumab" in tools.read_section(st, "1001", "methods")
+    # a model that keeps calling tools is stopped and asked for its answer
+    llm = ctx.hub.model("extract")
+    llm.mock_fn = _tool_mock({"SYNTH_VERIFY": [("find_sentences", {"query": f"q{i}"}) for i in range(20)]})
+    msgs = ctx.msgs(prompts.SYNTH_VERIFY.format(sid="S1", text="t", evidence="e"))
+    out, trace = llm.chat_tools(msgs, tools.locator(st, "1001"), tag="extract_test")
+    assert out["support"] == "supported" and len(trace) == LLM.TOOL_STEPS
+    n = sum(1 for _ in (ctx.run_dir / "usage.jsonl").open())
+    assert llm.chat_tools(msgs, tools.locator(st, "1001"), tag="extract_test") == (out, trace)       # cached
+    assert json.loads((ctx.run_dir / "usage.jsonl").read_text().splitlines()[-1])["cached"] and sum(1 for _ in (ctx.run_dir / "usage.jsonl").open()) == n + 1
+
+
+def test_the_feedback_agent_reads_sources_and_the_search_session_tries_queries(tmp_path, monkeypatch):
+    """feedback.agent: checking a comment, the verifier may read the output and the paper first; what it read is kept
+    with the proposal. search.plan_session: the agent counts queries on PubMed before it proposes one (a draft)."""
+    from sragent import feedback, ops, pipeline, state
+    from sragent.sources import pubmed
+    monkeypatch.setattr(sys.modules[__name__], "mock_fn", _tool_mock({
+        "FEEDBACK_VERIFY": [("get_output", {"node": "ext:1001"}), ("find_sentences", {"rid": "1001", "query": "participants"})],
+        "SEARCH_SESSION": [("pubmed_count", {"query": "emicizumab[tiab] AND child*[tiab]"})]}))
+    monkeypatch.setattr(pubmed, "esearch", lambda term, retmax=500, mindate=None, maxdate=None: {"count": len(term), "pmids": [], "translation": term})
+    ctx = make_ctx(tmp_path, extra_cfg={"feedback": {"agent": True}})
+    pipeline.run(ctx)
+    cs = feedback.handle_feedback(ctx, "sample size is wrong", target="ext:1001", propagate=False, auto_accept=False)
+    assert [x["tool"] for x in cs["trace"]] == ["get_output", "find_sentences"] and '"fields"' in cs["trace"][0]["result"]
+    (tmp_path / "b").mkdir()
+    ctx = make_ctx(tmp_path / "b", extra_cfg={"pipeline": {"confirm_search": True}})
+    pipeline.run(ctx)                                                         # waits for a confirmed query
+    r = ops.run(ctx, "search.plan_session", {"query": "emicizumab[tiab]", "instruction": "limit to children"})
+    assert r["ok"] and r["tried"][0]["query"] == "emicizumab[tiab] AND child*[tiab]" and r["tried"][0]["result"].startswith("33 records")
+    m = state.strategy(ctx.store)
+    assert m["chat"][-1]["tried"] and m["draft"]["query"] == r["query"] and not m.get("confirmed")

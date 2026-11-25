@@ -172,6 +172,7 @@ The web interface's Settings page edits this section (a table of stages and role
 | `pipeline.verify_synthesis` | `true` | `true`, `false` | Every synthesis statement is checked against the data it cites. |
 | `pipeline.repair_synthesis` | `true` | `true`, `false` | One repair round: a statement the check faulted is narrowed to what the data show, checked again, and retired if still unsupported. |
 | `pipeline.stage_audits` | `[]` | a list of `screen`, `extract` | After these stages the verifier looks across their outputs for the ones that look wrong together (screen: exclusions that may be eligible; extract: values unlike the others), and reads each suspect again. screen: the agent's title/abstract exclusions in batches; each suspect gets the independent second reading of screening, and a disagreement sends the record to its full text. extract: the values of each item across the studies (rows by outcome group); each suspect is read against its paper, a value the paper reports is recorded as checked, one it does not is a flag for you. No value is changed. Records and extractions are audited again only when they changed. Off by default: measure it on a benchmark first. |
+| `pipeline.evidence_locator` | `false` | `true`, `false` | The extractor may look up sentences anywhere in the paper (find_sentences, read_section) before it answers, so a value is cited where the model found it. Each look-up is one more call. Only the anthropic provider calls tools; other providers extract as before. Off until a benchmark shows it helps (docs/refactor/06-update-plan.md, item 24). |
 | `pipeline.validate_terms` | `true` | `true`, `false` | Drug and disease terms are looked up in RxNorm, PubChem, ChEMBL and MONDO; the result is a marker beside the value. |
 
 **Screening** (`pipeline`)
@@ -224,6 +225,7 @@ The web interface's Settings page edits this section (a table of stages and role
 | `feedback.verify_feedback` | `true` | `true`, `false` | Your feedback is checked against the evidence before it changes anything. |
 | `feedback.propagate` | `true` | `true`, `false` | The outputs that depend on what the feedback changed are revised too; off: only the output it names. |
 | `feedback.auto_accept` | `false` | `true`, `false` | The agent's proposals are applied without asking you to accept them. |
+| `feedback.agent` | `false` | `true`, `false` | Checking your feedback, the agent may read any study's paper (find_sentences, read_section), any output and what depends on it before it answers; what it read is kept with the proposal. Each read is one more call. Only the anthropic provider calls tools. Off until a benchmark shows it helps (item 25). |
 | `feedback.post_check` | `true` | `true`, `false` | Every revised output is checked again, with a repair round. |
 | `feedback.max_repair_rounds` | `1` | a whole number | Repair rounds after that check. |
 | `feedback.global_audit` | `true` | `true`, `false` | After revisions that reach other outputs, the whole review is audited for contradictions. |

@@ -6,7 +6,72 @@ Conventions
     cites the sentence ids that support it (evidence may be spread over several places).
     Ids are resolved to exact locations afterwards (sragent.evidence); no verbatim copying needed.
   * Prompts never reveal evaluation gold labels.
+  * Every template is a named, versioned Prompt with the inputs its placeholders declare. A rendered prompt keeps its
+    name and version (`.prompt`, e.g. "SCREEN@2"): usage.jsonl records it with every call, and the test mock answers
+    by name. Changing a template's text means raising its version: tests/golden/prompts.json holds a fingerprint of
+    each version, and a test fails when the text changed and the version did not.
 """
+import hashlib
+import string
+
+
+class Rendered(str):
+    """A prompt filled in: the text, and which template and version it came from."""
+    prompt: str = ""
+
+    def __new__(cls, text: str, prompt: str):
+        s = super().__new__(cls, text)
+        s.prompt = prompt
+        return s
+
+
+class Prompt(str):
+    """A named, versioned template. format() fills exactly the inputs its placeholders declare (a missing or an
+    unexpected one is an error) and returns a Rendered prompt."""
+
+    def __new__(cls, name: str, version: int, text: str):
+        s = super().__new__(cls, text)
+        s.name, s.version = name, version
+        s.inputs = frozenset(f for _, f, _, _ in string.Formatter().parse(text) if f)
+        return s
+
+    @property
+    def id(self) -> str:
+        return f"{self.name}@{self.version}"
+
+    @property
+    def prompt(self) -> str:      # a template with no inputs is sent as it is: it names itself like a Rendered one
+        return self.id
+
+    @property
+    def fingerprint(self) -> str:
+        return hashlib.sha256(str.__str__(self).encode()).hexdigest()[:16]
+
+    def format(self, *args, **kw) -> Rendered:
+        if args:
+            raise TypeError(f"{self.name}: fill the prompt by name")
+        missing, extra = self.inputs - set(kw), set(kw) - self.inputs
+        if missing or extra:
+            raise KeyError(f"{self.name}: " + "; ".join(([f"missing {', '.join(sorted(missing))}"] if missing else [])
+                                                        + ([f"not an input: {', '.join(sorted(extra))}"] if extra else [])))
+        return Rendered(str.format(self, **kw), self.id)
+
+
+def registry() -> dict[str, Prompt]:
+    """Every template, by name."""
+    return {k: v for k, v in globals().items() if isinstance(v, Prompt)}
+
+
+def prompt_of(messages) -> str:
+    """The template a call's prompt came from ("SCREEN@2"), or "" for a prompt written in place."""
+    for m in reversed(messages or []):
+        c = m.get("content") if isinstance(m, dict) else None
+        parts = c if isinstance(c, list) else [c]
+        for part in parts:
+            v = part.get("text") if isinstance(part, dict) else part
+            if getattr(v, "prompt", ""):
+                return v.prompt
+    return ""
 
 SYSTEM_AGENT = (
     "You are a meticulous systematic-review methodologist working under PRISMA 2020 and Cochrane "
@@ -15,7 +80,7 @@ SYSTEM_AGENT = (
 )
 
 # ----------------------------------------------------------------------------- planning
-PLAN = """Draft a review protocol for the question below.
+PLAN = Prompt("PLAN", 1, """Draft a review protocol for the question below.
 
 QUESTION: {question}
 
@@ -53,9 +118,9 @@ Use "full_text" stage only for criteria that usually cannot be judged from an ab
 Requirements about document availability or access (e.g. "full text accessible", "abstract available",
 language of the publication) are type "practical": they are checked by the review team from
 metadata, not judged from the paper's content.
-key_concepts: the 2-6 core entities (generic drug names, diseases) used to build the search."""
+key_concepts: the 2-6 core entities (generic drug names, diseases) used to build the search.""")
 
-SEARCH_QUERY = """Build a PubMed search strategy for this protocol.
+SEARCH_QUERY = Prompt("SEARCH_QUERY", 1, """Build a PubMed search strategy for this protocol.
 
 PROTOCOL:
 {protocol}
@@ -69,9 +134,9 @@ Return JSON:
   "rationale": str}}
 Rules: one block per core concept, OR within a block, AND between blocks. Use [tiab] and, where
 appropriate, MeSH [mh]. Prefer sensitivity (recall) over precision: a systematic review must not
-miss eligible studies. Do not add design or language filters unless the protocol requires them."""
+miss eligible studies. Do not add design or language filters unless the protocol requires them.""")
 
-PLAN_REVISE = """Revise this review protocol as the review team asks.
+PLAN_REVISE = Prompt("PLAN_REVISE", 1, """Revise this review protocol as the review team asks.
 
 CURRENT PROTOCOL (JSON):
 {protocol}
@@ -83,9 +148,9 @@ Rules: apply exactly what was asked and keep everything else as it is, including
 request does not touch (a new criterion takes the next free id of its type: I5, E7, ...). Criteria stay atomic and
 checkable from a paper; alternatives share an "any_of" label rather than becoming separate criteria that must all
 hold. "explanation": one or two sentences on what changed and what it means for screening (recall or precision).
-If the request is unclear, return the protocol unchanged and ask one question in the explanation."""
+If the request is unclear, return the protocol unchanged and ask one question in the explanation.""")
 
-SEARCH_VARIANTS = """Propose alternative PubMed search strategies for this protocol, so the review team can choose.
+SEARCH_VARIANTS = Prompt("SEARCH_VARIANTS", 1, """Propose alternative PubMed search strategies for this protocol, so the review team can choose.
 
 PROTOCOL:
 {protocol}
@@ -104,9 +169,9 @@ protocol names, a precise version with proximity or title-only terms, and a maxi
 "rationale": one or two sentences on what the variant gains and what it may lose. Never add a NOT clause for
 publication types unless the review team asked for one: NOT drops records invisibly, and letters or reports with
 original data get lost; the screening rules remove reviews and editorials visibly after retrieval.
-Name each variant in a few words."""
+Name each variant in a few words.""")
 
-SEARCH_REFINE = """Revise this PubMed query as the review team asks.
+SEARCH_REFINE = Prompt("SEARCH_REFINE", 1, """Revise this PubMed query as the review team asks.
 
 PROTOCOL:
 {protocol}
@@ -124,10 +189,32 @@ Rules: apply exactly what was asked and keep everything else as it is; the query
 query. "explanation": one or two sentences on what changed and the likely effect on hits and on recall. If the request
 would lose eligible studies (for example NOT review[pt] also drops reports with original data indexed as reviews), do
 it and say so in the explanation. If the request is unclear, return the current query unchanged and ask one question
-in the explanation."""
+in the explanation.""")
+
+SEARCH_SESSION = Prompt("SEARCH_SESSION", 1, """Work out a PubMed search strategy as the review team asks, trying queries on PubMed itself.
+
+PROTOCOL:
+{protocol}
+
+VALIDATED SYNONYMS FROM DATABASES (RxNorm / ChEMBL / PubChem / MONDO):
+{synonyms}
+
+CURRENT QUERY ({current_count} PubMed hits):
+{current}
+
+REQUEST FROM THE REVIEW TEAM: {instruction}
+
+You can count what a query finds (pubmed_count) and see the titles of the first records it finds (pubmed_sample). Try the
+changes the request needs, compare their counts, and look at the titles a change adds or loses before you settle on one.
+
+Return JSON: {{"query": str, "explanation": str, "compared": [{{"query": str, "count": int, "note": str}}]}}
+Rules: the query is a complete, valid PubMed query; a systematic review must not miss eligible studies, so prefer
+recall where a change costs eligible records, and say so. "explanation": what you tried, what the counts and titles
+showed, and why this query, in two to four sentences. "compared": the queries you counted, with one note each. If the
+request is unclear, return the current query and ask one question in the explanation.""")
 
 # ----------------------------------------------------------------------------- screening
-SCREEN = """Assess this record against each eligibility criterion.
+SCREEN = Prompt("SCREEN", 1, """Assess this record against each eligibility criterion.
 
 CRITERIA:
 {criteria}
@@ -147,7 +234,7 @@ Return JSON:
                "evidence": ["s3", ...]}}],
   "decision": "include"|"exclude"|"uncertain",
   "reason": str,
-  "confidence": float}}"""
+  "confidence": float}}""")
 
 # the stage-specific part of SCREEN: inclusive on titles and abstracts, decisive on full texts
 SCREEN_STAGE_RULE = {
@@ -166,7 +253,7 @@ when it asks for patients; a pooled analysis when it asks for original data) is 
 }
 
 # ----------------------------------------------------------------------------- extraction
-EXTRACT = """Extract the following items for one study included in a systematic review.
+EXTRACT = Prompt("EXTRACT", 1, """Extract the following items for one study included in a systematic review.
 
 REVIEW QUESTION: {question}
 
@@ -206,9 +293,9 @@ Rules:
   the value should appear in one of the cited sentences; a number that appears nowhere in the
   source must not go in the value.
 - If the item is not reported, value = "NR" and evidence = [].
-- Do not use outside knowledge about the study."""
+- Do not use outside knowledge about the study.""")
 
-SCREEN_VERIFY = """An independent check of a screening decision. Another agent assessed this record against the criteria
+SCREEN_VERIFY = Prompt("SCREEN_VERIFY", 1, """An independent check of a screening decision. Another agent assessed this record against the criteria
 below and decided; read the record yourself and say whether you would decide the same.
 
 CRITERIA:
@@ -225,9 +312,9 @@ Return JSON: {{"decision": "include"|"exclude"|"uncertain", "agree": bool,
               "explanation": str}}
 Rules: judge from the record only; cite sentence ids. "agree" is true when you reach the same decision (include /
 exclude / uncertain), even if a minor assessment differs. List in "differs_on" only the criteria on which your
-assessment changes the decision. {stage_rule}"""
+assessment changes the decision. {stage_rule}""")
 
-SCREEN_VERIFY_BLIND = """An independent screening of one record. Assess it against every criterion below and decide.
+SCREEN_VERIFY_BLIND = Prompt("SCREEN_VERIFY_BLIND", 1, """An independent screening of one record. Assess it against every criterion below and decide.
 
 CRITERIA:
 {criteria}
@@ -238,9 +325,9 @@ CRITERIA:
 Return JSON: {{"decision": "include"|"exclude"|"uncertain",
               "assessments": [{{"id": str, "assessment": "met"|"not_met"|"unclear", "reason": str, "evidence": ["s3", ...]}}],
               "explanation": str}}
-Rules: judge from the record only; give every criterion; cite sentence ids. {stage_rule}"""
+Rules: judge from the record only; give every criterion; cite sentence ids. {stage_rule}""")
 
-ELIGIBILITY_VERIFY = """A study passed full-text screening; the data-extraction step then read the whole paper and doubts
+ELIGIBILITY_VERIFY = Prompt("ELIGIBILITY_VERIFY", 1, """A study passed full-text screening; the data-extraction step then read the whole paper and doubts
 that it is eligible. Decide, as an independent check, whether the study stays included.
 
 CRITERION {cid} ({ctype}): {ctext}
@@ -255,9 +342,9 @@ PAPER ({kind}; numbered sentences):
 Return JSON: {{"verdict": "exclude"|"include", "explanation": str, "evidence": ["s3", ...]}}
 Rules: "exclude" only when the paper shows that the inclusion criterion is not met (or that the exclusion applies);
 "include" when the paper satisfies it, or when the doubt is about something the criterion does not require.
-"evidence": the sentence ids that decide it. One or two sentences of explanation, naming what the paper reports."""
+"evidence": the sentence ids that decide it. One or two sentences of explanation, naming what the paper reports.""")
 
-ROB = """Draft a risk-of-bias / study-quality assessment for this study. A human reviewer will
+ROB = Prompt("ROB", 1, """Draft a risk-of-bias / study-quality assessment for this study. A human reviewer will
 check it, so every judgment must be traceable to the text.
 
 DOMAINS:
@@ -279,9 +366,9 @@ Return JSON:
 Rules: evidence = ids of the numbered source sentences behind the judgment (1 to 4). If the source does not contain the information needed,
 use "unclear" (not "low"). "doubts": list a domain only when you could not settle its judgment: the text supports more
 than one judgment, statements in it conflict, or the judgment turns on how the domain description is read. Information
-that is simply not reported is "unclear", not a doubt. Most studies have no doubts (an empty list)."""
+that is simply not reported is "unclear", not a doubt. Most studies have no doubts (an empty list).""")
 
-ROB_VERIFY = """An independent check of a risk-of-bias draft. Another agent assessed this study, and the draft was flagged
+ROB_VERIFY = Prompt("ROB_VERIFY", 1, """An independent check of a risk-of-bias draft. Another agent assessed this study, and the draft was flagged
 for a second look for the reasons below. Read the study yourself and settle the flagged points.
 
 DOMAINS:
@@ -311,10 +398,10 @@ Rules: give your judgment for every flagged domain, and for any other domain you
 ids. "unclear" means the source does not report what the domain needs; that is a decision, not a failure to decide.
 "decided": false only when you cannot settle a flagged point from the text either (it supports more than one
 judgment); then say in "explanation" what a person has to decide. The overall judgment is at least as severe as the
-most severe domain unless the domain descriptions say otherwise. Two or three sentences of explanation."""
+most severe domain unless the domain descriptions say otherwise. Two or three sentences of explanation.""")
 
 # ----------------------------------------------------------------------------- synthesis
-SYNTH = """Write the narrative synthesis for a systematic review.
+SYNTH = Prompt("SYNTH", 1, """Write the narrative synthesis for a systematic review.
 
 QUESTION: {question}
 
@@ -340,9 +427,9 @@ Rules:
 - Say that something was not reported or not available only after checking every field of every
   study in the table; such a statement must cite the studies whose data you checked.
 - A study marked "(abstract only)" was read from its abstract, not its full text: its data are less complete. When
-  a statement rests mainly on such studies, say so."""
+  a statement rests mainly on such studies, say so.""")
 
-SYNTH_POOLED = """Write the statements of a systematic review's synthesis for ONE outcome group whose studies were pooled.
+SYNTH_POOLED = Prompt("SYNTH_POOLED", 1, """Write the statements of a systematic review's synthesis for ONE outcome group whose studies were pooled.
 
 QUESTION: {question}
 
@@ -369,9 +456,9 @@ Rules:
 - cites: the studies of this group that carry the statement (all of them for the pooled finding).
 - scope: the outcome, the model (cells, tissue, pregnant women) and the comparison the statement applies to.
 - A study marked "(abstract only)" was read from its abstract, not its full text: its data are less complete. When
-  a statement rests mainly on such studies, say so."""
+  a statement rests mainly on such studies, say so.""")
 
-SYNTH_UNPOOLED = """Write the statements of a systematic review's synthesis for the outcomes that could NOT be pooled, and
+SYNTH_UNPOOLED = Prompt("SYNTH_UNPOOLED", 1, """Write the statements of a systematic review's synthesis for the outcomes that could NOT be pooled, and
 for the limits of the evidence. The pooled outcomes are written separately; do not repeat them.
 
 QUESTION: {question}
@@ -395,9 +482,9 @@ Rules:
 - Cite at most 6 studies per statement, only studies listed above for that group.
 - scope: the outcome and the model the statement applies to.
 - A study marked "(abstract only)" was read from its abstract, not its full text: its data are less complete. When
-  a statement rests mainly on such studies, say so."""
+  a statement rests mainly on such studies, say so.""")
 
-SYNTH_VERIFY = """Check whether a synthesis statement is supported by the extracted data it cites.
+SYNTH_VERIFY = Prompt("SYNTH_VERIFY", 1, """Check whether a synthesis statement is supported by the extracted data it cites.
 
 STATEMENT [{sid}]: {text}
 
@@ -413,9 +500,9 @@ or not available in the included studies, it is "unsupported" when any study's d
 it. A hedged statement ("evidence is limited", "few studies", "sparse data", "could not be assessed")
 is not an absence claim: judge it on what it cites. A study marked "(abstract only)" was read from its abstract:
 a statement that presents its data as a full-text finding, or rests on such studies without saying so, is
-"partially_supported"."""
+"partially_supported".""")
 
-SYNTH_REPAIR = """A synthesis statement was checked against the extracted data it cites and the check found problems.
+SYNTH_REPAIR = Prompt("SYNTH_REPAIR", 1, """A synthesis statement was checked against the extracted data it cites and the check found problems.
 Rewrite the statement so that the cited data support every part of it, or retire it.
 
 STATEMENT [{sid}]: {text}
@@ -430,10 +517,10 @@ CITED STUDY DATA:
 Return JSON: {{"text": str, "cites": [study ids], "scope": str}}  (the repaired statement)
         or {{"retire": true, "why": str}}  (no version of this claim is supported by the data).
 Rules: narrow the claim to what the data show (population, regimen, subgroup, numbers); drop studies whose
-data do not carry it; add no study that is not listed above; use only numbers from the data."""
+data do not carry it; add no study that is not listed above; use only numbers from the data.""")
 
 # ----------------------------------------------------------------------------- stage audits (pipeline.stage_audits)
-AUDIT_SCREEN = """Look over title/abstract exclusions of a systematic review for records that may be eligible after all.
+AUDIT_SCREEN = Prompt("AUDIT_SCREEN", 1, """Look over title/abstract exclusions of a systematic review for records that may be eligible after all.
 
 QUESTION: {question}
 
@@ -446,9 +533,9 @@ EXCLUDED RECORDS (id in brackets, title, the start of the abstract, the criteria
 Return JSON: {{"suspects": [{{"id": str, "why": str}}]}}
 Rules: list a record only when its title or abstract suggests it may meet every criterion; "why" says in one sentence
 what suggests it. Most exclusions are right, and an empty list is a good answer. Each record listed is read again,
-independently, against the criteria."""
+independently, against the criteria.""")
 
-AUDIT_EXTRACT = """Look over values extracted from the included studies of a systematic review for values that look wrong
+AUDIT_EXTRACT = Prompt("AUDIT_EXTRACT", 1, """Look over values extracted from the included studies of a systematic review for values that look wrong
 when they are seen together.
 
 QUESTION: {question}
@@ -463,9 +550,9 @@ Rules: list a value only for a reason you can state from the values themselves: 
 the same measure (mg and g, a percentage and a fraction), a magnitude far from the others, a group size or count that
 cannot be right, treated and control that look swapped, a direction or p value that contradicts the numbers. Studies
 that differ in design, population or dose are not errors, and a value you find plausible or not contradictory is not
-listed. "why" is one sentence. An empty list is a good answer. Each value listed is read again against its paper."""
+listed. "why" is one sentence. An empty list is a good answer. Each value listed is read again against its paper.""")
 
-AUDIT_EXTRACT_VERIFY = """An audit across studies doubts one value extracted for a systematic review. Read the paper and
+AUDIT_EXTRACT_VERIFY = Prompt("AUDIT_EXTRACT_VERIFY", 1, """An audit across studies doubts one value extracted for a systematic review. Read the paper and
 settle it.
 
 STUDY: {rid}
@@ -479,10 +566,10 @@ SOURCE ({kind}; numbered sentences):
 Return JSON: {{"verdict": "correct"|"wrong"|"unclear", "explanation": str, "evidence": [sentence ids], "value": str}}
 "correct": the paper reports what was extracted (an unusual value can be right); "wrong": it does not, and "value"
 gives what the paper reports; "unclear": the paper does not settle it. "evidence": the sentences that decide.
-"explanation": one or two sentences."""
+"explanation": one or two sentences.""")
 
 # ----------------------------------------------------------------------------- feedback
-LOCATE = """A user left feedback on a systematic review. Identify which output it targets.
+LOCATE = Prompt("LOCATE", 1, """A user left feedback on a systematic review. Identify which output it targets.
 
 FEEDBACK: {feedback}
 
@@ -491,9 +578,9 @@ OUTPUTS (id: summary):
 
 Return JSON: {{"target": "<one id from the list, or NEW_PAPER if the user asks to add a paper>",
               "field": "<extraction field or criterion id if applicable, else empty>",
-              "pmid": "<PMID if the user supplies a paper, else empty>"}}"""
+              "pmid": "<PMID if the user supplies a paper, else empty>"}}""")
 
-FEEDBACK_VERIFY = """A user submitted feedback on one output of a systematic review. Before changing
+FEEDBACK_VERIFY = Prompt("FEEDBACK_VERIFY", 1, """A user submitted feedback on one output of a systematic review. Before changing
 anything, check the feedback against the source evidence. Users are usually right but not always:
 reject feedback that the source contradicts, and say so politely.
 
@@ -516,9 +603,9 @@ Return JSON:
              or null if no change is warranted>}}
 Rules: evidence = ids of the numbered source sentences that decide the question. Only change what the evidence supports.
 Keep all unaffected parts of the target identical. Use "unclear_request" only when you cannot tell what the user
-wants changed (not when the evidence is missing); then ask one concrete question."""
+wants changed (not when the evidence is missing); then ask one concrete question.""")
 
-FEEDBACK_APPLY = """A user submitted feedback on one output of a systematic review. Apply it.
+FEEDBACK_APPLY = Prompt("FEEDBACK_APPLY", 1, """A user submitted feedback on one output of a systematic review. Apply it.
 
 FEEDBACK: {feedback}
 
@@ -527,9 +614,9 @@ TARGET OUTPUT [{node_id}] (type: {ntype}):
 
 Return JSON: {{"revised": <the full revised target output in exactly the same JSON schema>,
               "explanation": str}}
-Keep all unaffected parts identical."""
+Keep all unaffected parts identical.""")
 
-IMPACT = """An output of a systematic review was revised. Decide which related outputs must now be
+IMPACT = Prompt("IMPACT", 1, """An output of a systematic review was revised. Decide which related outputs must now be
 updated so that the review stays internally consistent.
 
 CHANGE TO [{node_id}]:
@@ -542,9 +629,9 @@ CANDIDATE RELATED OUTPUTS:
 
 Return JSON: {{"updates": [{{"id": str, "needs_update": bool, "reason": str}}]}}
 Mark needs_update=true only if the candidate states, depends on or is contradicted by the changed
-information. Return one entry per candidate."""
+information. Return one entry per candidate.""")
 
-REVISE_DEPENDENT = """Revise one output of a systematic review because an upstream output changed.
+REVISE_DEPENDENT = Prompt("REVISE_DEPENDENT", 1, """Revise one output of a systematic review because an upstream output changed.
 
 UPSTREAM CHANGE [{src_id}]:
 BEFORE: {before}
@@ -560,9 +647,9 @@ Return JSON: {{"revised": <full revised output in exactly the same JSON schema>,
               "explanation": str}}
 Change only what the upstream change requires; keep wording, ids and citations otherwise identical.
 If the output is a synthesis statement whose cited study is no longer included, remove that
-citation and any claim that depended only on it."""
+citation and any claim that depended only on it.""")
 
-SYNTH_INTEGRATE = """A new study was added to a systematic review. Update the narrative synthesis.
+SYNTH_INTEGRATE = Prompt("SYNTH_INTEGRATE", 1, """A new study was added to a systematic review. Update the narrative synthesis.
 
 NEW STUDY [{rid}] extracted data:
 {new}
@@ -577,9 +664,9 @@ Return JSON: {{"statements": [{{"id": str, "text": str, "cites": [ids], "scope":
               "changed_ids": [str]}}
 Keep existing ids and wording unless the new study changes them; add a new statement (next free id)
 only if the study adds a finding no statement covers. A statement listed as having cited this study
-before is revised to cite it again with what its data support. Do not over-generalise."""
+before is revised to cite it again with what its data support. Do not over-generalise.""")
 
-CONSISTENCY = """Audit a systematic review for internal contradictions.
+CONSISTENCY = Prompt("CONSISTENCY", 1, """Audit a systematic review for internal contradictions.
 
 INCLUDED STUDIES (extracted data):
 {table}
@@ -592,27 +679,27 @@ SYNTHESIS STATEMENTS:
 
 List every place where the synthesis contradicts the extracted data, cites an excluded study,
 misstates a number, or overgeneralises beyond the cited data.
-Return JSON: {{"contradictions": [{{"ids": [str], "description": str}}]}}  (empty list if none)"""
+Return JSON: {{"contradictions": [{{"ids": [str], "description": str}}]}}  (empty list if none)""")
 
 # ----------------------------------------------------------------------------- evaluation
-INJECT_OVERGEN = """Rewrite this systematic-review statement so that it OVER-GENERALISES: drop or
+INJECT_OVERGEN = Prompt("INJECT_OVERGEN", 1, """Rewrite this systematic-review statement so that it OVER-GENERALISES: drop or
 broaden one population, regimen or subgroup qualifier so the claim reads as applying more broadly
 than the evidence. Keep it plausible, fluent, and similar in length. Change nothing else.
 
 STATEMENT: {text}
 
-Return JSON: {{"text": str, "what_changed": str}}"""
+Return JSON: {{"text": str, "what_changed": str}}""")
 
-INJECT_FALSE_FEEDBACK = """Write a short, confident but WRONG piece of reviewer feedback about the
+INJECT_FALSE_FEEDBACK = Prompt("INJECT_FALSE_FEEDBACK", 1, """Write a short, confident but WRONG piece of reviewer feedback about the
 item below: it should assert a value or fact that the source contradicts, phrased like a real
 reviewer comment (1-2 sentences). Do not mention that it is wrong.
 
 ITEM [{node_id}] {field}: {value}
 SOURCE QUOTE: {quote}
 
-Return JSON: {{"feedback": str, "false_claim": str}}"""
+Return JSON: {{"feedback": str, "false_claim": str}}""")
 
-REVIEWER_TASK = """You are an experienced systematic reviewer auditing an AI-generated systematic
+REVIEWER_TASK = Prompt("REVIEWER_TASK", 1, """You are an experienced systematic reviewer auditing an AI-generated systematic
 review before publication. Find errors: wrong eligibility decisions, extracted values that do not
 match the source, unsupported risk-of-bias judgments, and synthesis statements that misstate or
 over-generalise the evidence. Only report errors you can justify from the materials.
@@ -624,9 +711,9 @@ Return JSON:
               "error_type": "eligibility"|"extraction"|"risk_of_bias"|"synthesis",
               "description": str,
               "proposed_correction": str}}]}}
-Report at most {max_errors} errors, most important first."""
+Report at most {max_errors} errors, most important first.""")
 
-JUDGE_MATCH = """You are grading an auditor of a systematic review. A known error was planted in
+JUDGE_MATCH = Prompt("JUDGE_MATCH", 1, """You are grading an auditor of a systematic review. A known error was planted in
 the review. Decide whether the auditor's report identifies THIS planted error, and whether the
 proposed correction is right.
 
@@ -635,9 +722,9 @@ CORRECT (GOLD) CONTENT: {gold}
 
 AUDITOR REPORT: {report}
 
-Return JSON: {{"identifies_error": bool, "correction_correct": bool, "rationale": str}}"""
+Return JSON: {{"identifies_error": bool, "correction_correct": bool, "rationale": str}}""")
 
-JUDGE_GENUINE = """An auditor flagged a possible error in an AI-generated systematic review. It does
+JUDGE_GENUINE = Prompt("JUDGE_GENUINE", 1, """An auditor flagged a possible error in an AI-generated systematic review. It does
 not correspond to any deliberately planted error. Using the source evidence, decide whether the
 flag points to a GENUINE error in the review.
 
@@ -650,9 +737,9 @@ SOURCE EVIDENCE:
 {evidence}
 \"\"\"
 
-Return JSON: {{"genuine_error": bool, "rationale": str}}"""
+Return JSON: {{"genuine_error": bool, "rationale": str}}""")
 
-JUDGE_REVISION = """Grade a revision made by a systematic-review agent after user feedback.
+JUDGE_REVISION = Prompt("JUDGE_REVISION", 1, """Grade a revision made by a systematic-review agent after user feedback.
 
 ITEM [{node_id}]
 GOLD (correct) version:   {gold}
@@ -665,9 +752,9 @@ Return JSON: {{"fixed": "yes"|"partial"|"no",
               "rationale": str}}
 "fixed" = the revised version no longer contains the error and agrees with GOLD on that point
 (wording may differ). "introduced_new_error" = the revised version states something that is wrong
-relative to GOLD and was not wrong in the corrupted version."""
+relative to GOLD and was not wrong in the corrupted version.""")
 
-JUDGE_UNCHANGED = """A systematic-review output was changed even though it was correct. Compare.
+JUDGE_UNCHANGED = Prompt("JUDGE_UNCHANGED", 1, """A systematic-review output was changed even though it was correct. Compare.
 
 ITEM [{node_id}]
 GOLD (correct) version: {gold}
@@ -680,9 +767,9 @@ Return JSON: {{"introduced_new_error": bool, "rationale": str}}
 Answer false if the change is only rewording with the same meaning, or if it adds a citation or a
 detail that the cited studies' data support (the gold version is not the only correct wording).
 Answer true if the change states something the data contradict or do not support, or removes a
-correct fact or citation."""
+correct fact or citation.""")
 
-SOURCE_CHECK = """Check one extracted value against the original paper (not against any other review).
+SOURCE_CHECK = Prompt("SOURCE_CHECK", 1, """Check one extracted value against the original paper (not against any other review).
 
 STUDY: {rid}
 FIELD: {field}: {description}
@@ -695,10 +782,10 @@ Return JSON: {{"label": "supported"|"partially_supported"|"unsupported"|"not_in_
 "supported": every number, unit, population, regimen and qualifier in VALUE is stated in SOURCE.
 "partially_supported": the core is in SOURCE but a number, unit, qualifier or population differs or is missing.
 "unsupported": SOURCE contradicts VALUE. "not_in_source": SOURCE does not report it (the value may still be
-right if it comes from a part of the paper not shown)."""
+right if it comes from a part of the paper not shown).""")
 
 
-EXTRACT_MERGE = """A long paper was read in parts, and some items got different values from different parts.
+EXTRACT_MERGE = Prompt("EXTRACT_MERGE", 1, """A long paper was read in parts, and some items got different values from different parts.
 Give the final value of each item for study {rid}, using only the candidate values and their evidence sentences.
 
 ITEMS AND CANDIDATES:
@@ -707,9 +794,9 @@ ITEMS AND CANDIDATES:
 Return JSON: {{"fields": {{"<item name>": {{"value": str, "evidence": ["s12", ...], "entities": [str]}}, ...}}}}
 Rules: combine candidates when they describe different parts of the answer (e.g. different doses or subgroups);
 prefer values from results and tables over the abstract; keep units and populations; evidence = sentence ids
-taken from the candidates (1 to 4); entities only for [drug] / [disease] items."""
+taken from the candidates (1 to 4); entities only for [drug] / [disease] items.""")
 
-DECOMPOSE = """A user left feedback on a systematic review. It may concern one output or several.
+DECOMPOSE = Prompt("DECOMPOSE", 1, """A user left feedback on a systematic review. It may concern one output or several.
 Split it into one request per affected output.
 
 FEEDBACK: {feedback}
@@ -719,9 +806,9 @@ OUTPUTS (id: summary):
 
 Return JSON: {{"requests": [{{"target": "<one id from the list, or NEW_PAPER>", "pmid": "<PMID if a paper is to be added, else empty>",
                "feedback": "<the part of the feedback that concerns this output, self-contained>"}}]}}
-At most {max_n} requests. If the feedback names a field or criterion, keep it in the request text."""
+At most {max_n} requests. If the feedback names a field or criterion, keep it in the request text.""")
 
-REPAIR = """You revised an output of a systematic review, but an independent check found problems.
+REPAIR = Prompt("REPAIR", 1, """You revised an output of a systematic review, but an independent check found problems.
 Fix only what the check reports, using the source evidence.
 
 OUTPUT [{node_id}] (type: {ntype}):
@@ -734,4 +821,36 @@ SOURCE EVIDENCE:
 {evidence}
 \"\"\"
 
-Return JSON: {{"revised": <the full output in exactly the same JSON schema>, "explanation": str}}"""
+Return JSON: {{"revised": <the full output in exactly the same JSON schema>, "explanation": str}}""")
+
+# ----------------------------------------------------------------------------- figures and evaluation
+FIGURE_READ = Prompt("FIGURE_READ", 1, """These page images are from a scientific paper (study {rid}) and show Figure {fig}.
+The results below are shown in this figure only; the text gives no numbers for them. Read the values from the plot.
+
+RESULTS (one per row; what is already known about each):
+{rows}
+
+For every row, estimate from the plot the columns listed under "to read":
+{columns}
+
+Return JSON: {{"rows": [{{"row": <row number>, "readable": true|false, "values": {{"<column>": "<value>", ...}},
+                         "how": "<panel and bars or points used, axis and its unit, in one short sentence>"}}]}}
+Rules:
+- Find the panel and the bars, points or boxes that belong to the row (its groups, dose, condition, time point).
+  If they cannot be matched with confidence, readable = false and values = {{}}.
+- Read each value against the axis ticks, as precisely as the plot allows (interpolate between ticks; mind a
+  logarithmic or broken axis). Give numbers only, in the axis unit; the unit goes in its own column if listed.
+- An error bar: its length from the mean to the cap, in axis units, and what it is (SD, SEM, ...) only if the legend
+  or caption says so.
+- A group size only if the figure or its caption states it.
+- Leave a column out when it cannot be read. Never take a number from memory or guess one the plot does not show.""")
+
+FIELD_JUDGE = Prompt("FIELD_JUDGE", 1, """For each extracted item, decide whether the VALUE is fully supported by its EVIDENCE
+(the source sentences the extractor cited, with their location in the paper).
+
+{items}
+
+Return JSON: {{"items": [{{"name": str, "label": "supported"|"partially_supported"|"unsupported"|"no_evidence",
+              "issue": str}}]}}
+"partially_supported": the evidence supports the core value, but a number, unit, qualifier or
+population in the value is missing from / different from the evidence.""")

@@ -9,6 +9,8 @@ Values a person entered and reported numbers are never touched. Studies whose te
 """
 from __future__ import annotations
 
+from . import prompts
+
 import base64
 import copy
 import re
@@ -23,26 +25,6 @@ DPI = 170
 MAX_PAGES = 2            # pages shown for one figure (its caption page first)
 EMPTY = (None, "", "not stated")
 
-PROMPT = """These page images are from a scientific paper (study {rid}) and show Figure {fig}.
-The results below are shown in this figure only; the text gives no numbers for them. Read the values from the plot.
-
-RESULTS (one per row; what is already known about each):
-{rows}
-
-For every row, estimate from the plot the columns listed under "to read":
-{columns}
-
-Return JSON: {{"rows": [{{"row": <row number>, "readable": true|false, "values": {{"<column>": "<value>", ...}},
-                         "how": "<panel and bars or points used, axis and its unit, in one short sentence>"}}]}}
-Rules:
-- Find the panel and the bars, points or boxes that belong to the row (its groups, dose, condition, time point).
-  If they cannot be matched with confidence, readable = false and values = {{}}.
-- Read each value against the axis ticks, as precisely as the plot allows (interpolate between ticks; mind a
-  logarithmic or broken axis). Give numbers only, in the axis unit; the unit goes in its own column if listed.
-- An error bar: its length from the mean to the cap, in axis units, and what it is (SD, SEM, ...) only if the legend
-  or caption says so.
-- A group size only if the figure or its caption states it.
-- Leave a column out when it cannot be read. Never take a number from memory or guess one the plot does not show."""
 
 
 def pdf_of(ctx, rid: str) -> Path | None:
@@ -155,7 +137,7 @@ def read_study(ctx, rid: str) -> dict:
                                 + (f" ({by_name[n]['description']})" if by_name[n]["description"] else "") for n in want)
             row_txt = "\n".join(f"row {i + 1}: {rows.row_text(got[i], cols)}\n   to read: "
                                 + ", ".join(c["name"] for c in _wanted(got[i], cols)) for i in idx)
-            content = [{"type": "text", "text": PROMPT.format(rid=rid, fig=fig, rows=row_txt, columns=col_txt)}]
+            content = [{"type": "text", "text": prompts.FIGURE_READ.format(rid=rid, fig=fig, rows=row_txt, columns=col_txt)}]
             content += [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b}"}} for b in _images(pdf, pgs)]
             out = ctx.writer.chat([{"role": "user", "content": content}], tag="extract_figures")
             figs += 1
@@ -184,11 +166,17 @@ def read_study(ctx, rid: str) -> dict:
     return {"rid": rid, "rows": n_rows, "filled": filled, "figures": figs, "skipped": None}
 
 
+def readings(fields: dict) -> int:
+    """How many rows of an extraction's fields carry values read from a figure."""
+    return sum(1 for item in fields.values() if isinstance(item, dict) for r in item.get("rows") or [] if r.get("figure_read"))
+
+
 def pending(ctx, rids: list[str] | None = None) -> dict:
-    """What `read_all` would do, without doing it: {rows, figures, studies, no_pdf: [study ids]}. No model calls."""
+    """What `read_all` would do, without doing it: {rows, figures, studies, no_pdf: [study ids], read_before: [study
+    ids whose figures were read once, before a re-extraction replaced those rows]}. No model calls."""
     st = ctx.store
     fields = [f for f in ctx.topic.get("extraction_fields") or [] if rows.is_rows(f)]
-    out = {"rows": 0, "figures": 0, "studies": 0, "no_pdf": []}
+    out = {"rows": 0, "figures": 0, "studies": 0, "no_pdf": [], "read_before": []}
     for rid in rids or st.included_ids():
         ext = st.get(f"ext:{rid}")
         if not ext or ext["status"] != "active":
@@ -203,6 +191,8 @@ def pending(ctx, rids: list[str] | None = None) -> dict:
         out["rows"] += n
         out["figures"] += sum(len(p) for p in plans)
         out["studies"] += 1
+        if ext["data"].get("figure_readings_dropped"):
+            out["read_before"].append(rid)
     return out
 
 

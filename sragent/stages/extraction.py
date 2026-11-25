@@ -356,17 +356,25 @@ def extract_one(ctx: Ctx, rid: str) -> dict:
     schema = schemas.extract(ctx.topic["extraction_fields"])
     from .planning import criteria_text
     crit_spec = criteria_text(_protocol(st), "full_text") or "(none recorded)"
-    mode, merged = "single", []
+    mode, merged, lookups = "single", [], []
+
+    def ask(msgs):     # pipeline.evidence_locator: the extractor may look up sentences anywhere in the paper
+        if not ctx.cfg["pipeline"].get("evidence_locator"):
+            return ctx.writer.chat(msgs, tag="extract", schema=schema)
+        from .. import tools
+        out, trace = ctx.writer.chat_tools(msgs, tools.locator(st, rid), tag="extract")
+        lookups.extend({"tool": x["tool"], "input": x["input"]} for x in trace)
+        return out
     if data_chars(text) <= budget:
-        out = ctx.writer.chat(ctx.msgs(prompts.EXTRACT.format(question=ctx.topic["question"], fields=fields_spec, criteria=crit_spec,
-                                                              kind=kind, rid=rid, text=packed(text, budget))), tag="extract", schema=schema)
+        out = ask(ctx.msgs(prompts.EXTRACT.format(question=ctx.topic["question"], fields=fields_spec, criteria=crit_spec,
+                                                  kind=kind, rid=rid, text=packed(text, budget))))
         raw_fields = out.get("fields", {})
         doubt = _doubt(st, out.get("eligibility_doubt"))
     else:   # long paper: read it in consecutive parts (same sentence ids), then merge differing values
         parts = chunks(text, budget)
-        outs = [ctx.writer.chat(ctx.msgs(prompts.EXTRACT.format(
+        outs = [ask(ctx.msgs(prompts.EXTRACT.format(
             question=ctx.topic["question"], fields=fields_spec, criteria=crit_spec, kind=f"{kind}, part {i} of {len(parts)}",
-            rid=rid, text=part)), tag="extract", schema=schema) for i, part in enumerate(parts, 1)]
+            rid=rid, text=part))) for i, part in enumerate(parts, 1)]
         raw_fields, merged = _merge(ctx, rid, outs, text)
         mode = f"{len(parts)} parts"
         doubt = next(({**d, "part": i, "parts": len(parts)} for i, d in
@@ -387,6 +395,8 @@ def extract_one(ctx: Ctx, rid: str) -> dict:
             "source_version": ftn["version"] if ftn else None}
     if doubt:
         data["eligibility_doubt"] = doubt
+    if lookups:
+        data["evidence_lookups"] = lookups[:40]      # what the extractor looked up in the paper (evidence locator)
     if kept:
         data["kept_human_edits"] = kept
     if dropped:

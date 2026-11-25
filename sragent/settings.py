@@ -123,6 +123,11 @@ SETTINGS: tuple[Setting, ...] = (
       "as checked, one it does not is a flag for you. No value is changed. Records and extractions are audited again "
       "only when they changed. Off by default: measure it on a benchmark first.",
       choices=("screen", "extract")),
+    S("pipeline.evidence_locator", False, "bool", "checks", "Evidence locator in extraction",
+      "The extractor may look up sentences anywhere in the paper (find_sentences, read_section) before it answers, so "
+      "a value is cited where the model found it.",
+      "Each look-up is one more call. Only the anthropic provider calls tools; other providers extract as before. "
+      "Off until a benchmark shows it helps (docs/refactor/06-update-plan.md, item 24).", advanced=True),
     S("pipeline.validate_terms", True, "bool", "checks", "Check drug and disease terms",
       "Drug and disease terms are looked up in RxNorm, PubChem, ChEMBL and MONDO; the result is a marker beside the "
       "value."),
@@ -209,6 +214,11 @@ SETTINGS: tuple[Setting, ...] = (
       "The outputs that depend on what the feedback changed are revised too; off: only the output it names."),
     S("feedback.auto_accept", False, "bool", "feedback", "Apply without confirmation",
       "The agent's proposals are applied without asking you to accept them."),
+    S("feedback.agent", False, "bool", "feedback", "Feedback agent that reads sources",
+      "Checking your feedback, the agent may read any study's paper (find_sentences, read_section), any output and "
+      "what depends on it before it answers; what it read is kept with the proposal.",
+      "Each read is one more call. Only the anthropic provider calls tools. Off until a benchmark shows it helps "
+      "(item 25).", advanced=True),
     S("feedback.post_check", True, "bool", "feedback", "Check revised outputs",
       "Every revised output is checked again, with a repair round."),
     S("feedback.max_repair_rounds", 1, "int", "feedback", "Repair rounds",

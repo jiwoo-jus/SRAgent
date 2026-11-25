@@ -356,9 +356,13 @@ def _revise_target(sb: Ctx, cs: dict, target: str, text: str, verify: bool, prop
     node_json = json.dumps(editable(n), ensure_ascii=False, indent=1)
     ntype = f"{n['type']} — {TYPE_HINTS.get(n['type'], '')}"
     if verify:
-        out = verifier(sb).chat(sb.msgs(prompts.FEEDBACK_VERIFY.format(
-            feedback=text, node_id=target, ntype=ntype, node=node_json, evidence=evidence_for(sb, n))),
-            tag=f"{tp}_verify")
+        msgs = sb.msgs(prompts.FEEDBACK_VERIFY.format(feedback=text, node_id=target, ntype=ntype, node=node_json,
+                                                      evidence=evidence_for(sb, n)))
+        if sb.cfg["feedback"].get("agent"):     # the feedback agent: it may read any paper and output before it answers
+            from . import tools
+            out, cs["trace"] = verifier(sb).chat_tools(msgs, tools.reading_tools(sb.store), tag=f"{tp}_verify", log=sb.log)
+        else:
+            out = verifier(sb).chat(msgs, tag=f"{tp}_verify")
         cs["verdict"] = out.get("verdict")
         cs["explanation"] = out.get("explanation", "")
         if out.get("verdict") == "unclear_request":
@@ -623,9 +627,10 @@ def _include_study(sb: Ctx, cs: dict, rid: str, tp: str, integrate: bool = True)
             st.set_status(n["id"], "active", reason=f"feedback {cs['id']}: study {rid} re-included; this statement cited it")
             cs["changes"].append({"node": n["id"], "role": "dependent", "before": {"status": synthesis.RETIRED}, "after": {"status": "active"}})
     cur = synthesis.statements_json(sb)
+    related = synthesis.related_studies(sb, rid)       # with a pooling plan: the studies in the same outcome groups only
     out = sb.writer.chat(sb.msgs(prompts.SYNTH_INTEGRATE.format(
         rid=rid, new=extraction.table_text(sb, [rid], with_quotes=True), statements=cur,
-        table=extraction.table_text(sb),
+        table=extraction.table_text(sb) if related is None else (extraction.table_text(sb, related) if related else "(none)"),
         previous=("\nSTATEMENTS THAT CITED THIS STUDY BEFORE IT WAS EXCLUDED (as they read then; restore the citation and "
                   "the claim its data support, if the data still support it):\n" + "\n".join(previous) + "\n") if previous else "")),
         tag=f"{tp}_integrate")

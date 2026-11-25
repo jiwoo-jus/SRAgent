@@ -126,6 +126,30 @@ def suggest_queries(ctx: Ctx, protocol: dict) -> dict:
     return m
 
 
+def plan_session(ctx: Ctx, protocol: dict, query: str, instruction: str) -> dict:
+    """A planning session (04 §7): the agent works out the change asked for by counting queries on PubMed and looking
+    at the titles they find, then proposes one query; what it tried is kept in the strategy's conversation and shown
+    as it goes in the job log. The proposal is a draft: the team still confirms the query."""
+    from .. import tools
+    st = ctx.store
+    m = strategy_meta(st)
+    cur = count(ctx, query)
+    out, trace = ctx.writer.chat_tools(ctx.msgs(prompts.SEARCH_SESSION.format(
+        protocol=protocol_brief(protocol), synonyms=_syn_lines(protocol), current=query, current_count=cur.get("count", "?"),
+        instruction=instruction)), tools.pubmed_tools(ctx.topic), tag="search_session")
+    new_q = str(out.get("query") or query)
+    res = {"query": new_q, "explanation": str(out.get("explanation") or ""), "compared": out.get("compared") or [],
+           "tried": [{"tool": x["tool"], "query": (x["input"] or {}).get("query", ""), "result": x["result"][:200]} for x in trace],
+           **count(ctx, new_q)}
+    m["chat"].append({"role": "user", "text": instruction, "session": True})
+    m["chat"].append({"role": "agent", "text": res["explanation"], "query": new_q, "count": res.get("count"),
+                      "tried": res["tried"]})
+    m["draft"] = {"query": new_q, "count": res.get("count")}
+    from .. import state
+    state.save_strategy(st, m, reason=f"planning session: {instruction[:80]}")
+    return res
+
+
 def refine_query(ctx: Ctx, protocol: dict, query: str, instruction: str) -> dict:
     """One change asked in plain words ("exclude reviews", "add a block for ..."): a revised query, its count and why."""
     st = ctx.store

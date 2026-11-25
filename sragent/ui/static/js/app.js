@@ -513,7 +513,8 @@ function searchCard(t){
       <div style="margin-top:16px"><div class="small" style="font-weight:600">Ask for a change</div>
         <div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0">${SS_CHIPS.map(c => `<button class="btn sm ghost" onclick="ssAsk(${JSON.stringify(c).replace(/"/g, "&quot;")})">${esc(c)}</button>`).join("")}</div>
         <div class="field"><input placeholder="e.g. limit to children; add Spanish synonyms; drop the brand names" value="${esc(SS.ask)}" oninput="SS.ask=this.value" onkeydown="if(event.key==='Enter')ssAsk(this.value)">
-          <button class="btn" onclick="ssAsk(SS.ask)" ${SS.busy ? "disabled" : ""}>Ask</button></div>
+          <button class="btn" onclick="ssAsk(SS.ask)" ${SS.busy ? "disabled" : ""}>Ask</button>
+          <button class="btn ghost" title="The agent counts queries on PubMed and looks at what they find before it proposes one (a job; the job log shows each try)" onclick="ssAsk(SS.ask, true)" ${SS.busy ? "disabled" : ""}>Work it out on PubMed</button></div>
         <div class="xs mut">Applied to the selected query (${esc(selected ? selected.slice(0, 60) + (selected.length > 60 ? "…" : "") : "none")}). Each request is one call to the search stage's model plus a free PubMed count.</div>
         ${chat}</div>
       <div style="margin-top:16px"><div class="small" style="font-weight:600">Or write the query yourself</div>
@@ -541,8 +542,8 @@ function ssPick(i){ const t = S.todos.find(x => x.kind === "search"); SS.pick = 
 function ssUse(q){ SS.custom = q; SS.pick = q; renderTodo(); }
 async function ssCall(body, busy){
   SS.busy = busy; renderTodo();
-  const OPN = {suggest: "search.suggest_variants", refine: "search.refine", count: "search.count", confirm: "search.confirm_strategy", clear: "search.clear_strategy"};
-  const args = {suggest: {}, refine: {query: body.query, instruction: body.instruction}, count: {query: body.query},
+  const OPN = {suggest: "search.suggest_variants", refine: "search.refine", session: "search.plan_session", count: "search.count", confirm: "search.confirm_strategy", clear: "search.clear_strategy"};
+  const args = {suggest: {}, refine: {query: body.query, instruction: body.instruction}, session: {query: body.query, instruction: body.instruction}, count: {query: body.query},
                 confirm: {query: body.query, note: body.note || ""}, clear: {}}[body.op];
   const r = (await runOp(OPN[body.op], args, "Search strategy: " + body.op)) || {ok: false, message: "cancelled"};
   SS.busy = "";
@@ -552,12 +553,13 @@ async function ssCall(body, busy){
   return r;
 }
 async function ssSuggest(){ await ssCall({op:"suggest"}, "Asking the agent for alternatives and counting them on PubMed…"); }
-async function ssAsk(text){
+async function ssAsk(text, session){   // session: the agent tries queries on PubMed before it proposes one (a job)
   const t = S.todos.find(x => x.kind === "search"); if (!t || !text || !text.trim()) return;
   const q = SS.custom.trim() || SS.pick || (t.confirmed && t.confirmed.query) || (t.variants[0] && t.variants[0].query);
   if (!q) { toast("Choose or write a query first", true); return; }
   SS.ask = "";
-  const r = await ssCall({op:"refine", query:q, instruction:text.trim()}, "Revising the query…");
+  const r = await ssCall({op: session ? "session" : "refine", query:q, instruction:text.trim()},
+                         session ? "Trying queries on PubMed…" : "Revising the query…");
   if (r.ok && r.query) { SS.custom = r.query; SS.pick = r.query; renderTodo(); }
 }
 async function ssCount(){ if (SS.custom.trim()) await ssCall({op:"count", query:SS.custom.trim()}, "Counting…"); }

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import load_secrets, model_for
+from .prompts import prompt_of
 
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai/"
 JSON_ONLY = "Reply with a single JSON object only, without code fences or commentary."
@@ -158,7 +159,8 @@ class CostTracker:
         raise e
 
     def add(self, stage: str | None, role: str, model: str, tag: str, pin: int, pout: int, cost: float,
-            seconds: float, cached: bool, *, endpoint: str | None = None, provider: str | None = None, batch: bool = False):
+            seconds: float, cached: bool, *, endpoint: str | None = None, provider: str | None = None, batch: bool = False,
+            prompt: str = ""):
         with self.lock:
             self.spent_equiv += cost
             if cached:
@@ -181,7 +183,8 @@ class CostTracker:
                                         "prompt_tokens": pin, "completion_tokens": pout,
                                         "usd": 0.0 if cached else round(cost, 6),
                                         "seconds": round(seconds, 2), "cached": cached,
-                                        "endpoint": endpoint, "provider": provider, **({"batch": True} if batch else {})}) + "\n")
+                                        "endpoint": endpoint, "provider": provider, **({"prompt": prompt} if prompt else {}),
+                                        **({"batch": True} if batch else {})}) + "\n")
 
     def bad_reply(self, stage: str | None, role: str, model: str, tag: str, error: str, text: str) -> None:
         """Keep a reply that could not be used (bad_replies.jsonl next to usage.jsonl), to see what was wrong with it."""
@@ -349,8 +352,9 @@ class LLM:
         part of the cache key: an answer already cached for the same prompt is still that prompt's answer."""
         temperature = self.c["temperature"] if temperature is None else temperature
         max_tokens = max_tokens or self.c["max_tokens"]
+        pid = prompt_of(messages)          # the template behind the call (prompts.Prompt), recorded with its usage
         if self.provider == "local":
-            return self._local_chat(messages, json_out, tag, max_tokens, temperature, use_cache)
+            return self._local_chat(messages, json_out, tag, max_tokens, temperature, use_cache, pid)
         key = self._key(messages, json_out, temperature, max_tokens)
         if use_cache and self.cache and self.cache_read:
             hit = self.cache.get(key)
@@ -360,7 +364,7 @@ class LLM:
                 val = None
             if val is not None:
                 self.tracker.add(self.stage, self.role, self.model, tag, hit.get("pin", 0), hit.get("pout", 0),
-                                 self._cost(hit.get("pin", 0), hit.get("pout", 0)), 0.0, True)
+                                 self._cost(hit.get("pin", 0), hit.get("pout", 0)), 0.0, True, prompt=pid)
                 return val
 
         msgs = list(messages)
@@ -375,10 +379,12 @@ class LLM:
             except (BudgetExceeded, QuotaExhausted):
                 raise
             except Refused as e:   # paid for, recorded, not retried
-                self.tracker.add(self.stage, self.role, self.model, tag, e.pin, e.pout, self._cost(e.pin, e.pout), time.time() - t0, False)
+                self.tracker.add(self.stage, self.role, self.model, tag, e.pin, e.pout, self._cost(e.pin, e.pout), time.time() - t0, False,
+                                 prompt=pid)
                 raise
             except Truncated as e:   # paid for, recorded; asked again with room for the whole reply
-                self.tracker.add(self.stage, self.role, self.model, tag, e.pin, e.pout, self._cost(e.pin, e.pout), time.time() - t0, False)
+                self.tracker.add(self.stage, self.role, self.model, tag, e.pin, e.pout, self._cost(e.pin, e.pout), time.time() - t0, False,
+                                 prompt=pid)
                 last_err, unusable = e, True
                 if max_tokens >= MAX_OUTPUT_TOKENS:
                     raise UnusableReply(f"{self.name}: the reply did not fit in {max_tokens} output tokens (tag={tag})") from e
@@ -401,7 +407,8 @@ class LLM:
                     raise
                 time.sleep(min(60, 2 ** attempt * 2))
                 continue
-            self.tracker.add(self.stage, self.role, self.model, tag, pin, pout, self._cost(pin, pout), time.time() - t0, False)
+            self.tracker.add(self.stage, self.role, self.model, tag, pin, pout, self._cost(pin, pout), time.time() - t0, False,
+                             prompt=pid)
             if json_out:
                 try:
                     val = json_object(text)
@@ -422,7 +429,93 @@ class LLM:
             return val
         raise (UnusableReply if unusable else RuntimeError)(f"LLM call failed after retries ({self.name}, tag={tag}): {last_err}")
 
-    def _local_chat(self, messages, json_out, tag, max_tokens, temperature, use_cache):
+    TOOL_STEPS = 8        # tool calls one request may make before it is asked for its answer
+
+    def chat_tools(self, messages: list[dict], tools: list, *, tag: str = "", log: Callable[[str], None] | None = None,
+                   max_steps: int | None = None) -> tuple[dict, list[dict]]:
+        """One request that may call tools (tools.Tool) before it answers with one JSON object: the model asks for a
+        tool, sees its result, and so on; after `max_steps` calls it is asked for its answer without tools. Returns
+        (answer, trace), the trace being each call with its arguments and the start of its result. Every step is a
+        paid call, checked against the budget and booked like any other. A provider that cannot call tools is asked
+        the prompt alone (trace empty). The answer is cached by the prompt and the tools' names."""
+        if self.provider not in ("anthropic", "mock") or not tools:
+            return self.chat(messages, tag=tag), []
+        pid, steps = prompt_of(messages), max_steps or self.TOOL_STEPS
+        by_name = {t.name: t for t in tools}
+        key = self._key(list(messages) + [{"role": "tools", "content": sorted(by_name)}], True, 0.0, self.c["max_tokens"])
+        if self.cache and self.cache_read and (hit := self.cache.get(key)) is not None:
+            self.tracker.add(self.stage, self.role, self.model, tag, hit.get("pin", 0), hit.get("pout", 0),
+                             self._cost(hit.get("pin", 0), hit.get("pout", 0)), 0.0, True, prompt=pid)
+            return json_object(hit["text"]), hit.get("trace") or []
+        trace, pin_all, pout_all = [], 0, 0
+        if self.provider == "anthropic":
+            kw = self._anthropic_params(messages, True, self.c["max_tokens"])
+            kw["tools"] = [t.spec() for t in tools]
+            conv = kw["messages"]
+        else:
+            conv = list(messages)
+        text = ""
+        for step in range(steps + 2):
+            last = step >= steps
+            self.tracker.check(self.stage)
+            t0 = time.time()
+            if self.provider == "mock":
+                if last:
+                    conv.append({"role": "user", "content": "No more tool calls: give your answer now."})
+                reply = json_object(self.mock_fn(conv, "tools"))
+                pin, pout = sum(len(str(m["content"])) // 4 for m in conv), len(json.dumps(reply)) // 4
+                calls = [] if last or "tool" not in reply else [("m%d" % step, reply["tool"], reply.get("input") or {})]
+                text = "" if calls else json.dumps(reply)
+            else:
+                if last:
+                    kw["tool_choice"] = {"type": "none"}
+                r = self.client.with_options(max_retries=5).messages.create(**kw)
+                u = r.usage
+                pin = (u.input_tokens or 0) + (u.cache_creation_input_tokens or 0) + (u.cache_read_input_tokens or 0)
+                pout = u.output_tokens or 0
+                if r.stop_reason == "refusal":
+                    self.tracker.add(self.stage, self.role, self.model, tag, pin, pout, self._cost(pin, pout), time.time() - t0,
+                                     False, prompt=pid)
+                    raise Refused(f"{self.name} declined the request (tag={tag})", pin, pout)
+                calls = [(b.id, b.name, b.input) for b in r.content if b.type == "tool_use"] if r.stop_reason == "tool_use" else []
+                text = "".join(b.text for b in r.content if b.type == "text")
+            self.tracker.add(self.stage, self.role, self.model, tag, pin, pout, self._cost(pin, pout), time.time() - t0, False,
+                             prompt=pid)
+            pin_all, pout_all = pin_all + pin, pout_all + pout
+            if not calls:
+                try:
+                    value = json_object(text)
+                except ValueError:
+                    if step >= steps + 1:
+                        raise UnusableReply(f"{self.name}: no JSON answer after the tool calls (tag={tag})")
+                    steps = step                       # ask once more, for the answer only
+                    note = "Your reply was not one JSON object. Reply with the JSON object only."
+                    if self.provider == "anthropic":
+                        conv += [{"role": "assistant", "content": r.content}, {"role": "user", "content": note}]
+                    else:
+                        conv += [{"role": "assistant", "content": text or "(no answer)"}, {"role": "user", "content": note}]
+                    continue
+                if self.cache:
+                    self.cache.set(key, {"text": text, "pin": pin_all, "pout": pout_all, "trace": trace})
+                return value, trace
+            results = []
+            for cid, name, args in calls:
+                tool = by_name.get(name)
+                out, err = tool.run(args or {}) if tool else (f"error: no tool {name}", True)
+                trace.append({"tool": name, "input": args, "result": out[:300], "error": err})
+                if log:
+                    log(f"[tools] {tag}: {name}({json.dumps(args, ensure_ascii=False)[:160]}) -> {out[:120]!r}")
+                results.append((cid, name, out, err))
+            if self.provider == "anthropic":     # the turn as it came, thinking blocks included, then every result
+                conv += [{"role": "assistant", "content": r.content},
+                         {"role": "user", "content": [{"type": "tool_result", "tool_use_id": cid, "content": out,
+                                                       **({"is_error": True} if err else {})} for cid, _, out, err in results]}]
+            else:
+                conv += [{"role": "assistant", "content": json.dumps(reply)},
+                         {"role": "user", "content": "\n\n".join(f"TOOL RESULT {name}:\n{out}" for _, name, out, _ in results)}]
+        raise UnusableReply(f"{self.name}: no answer within {steps} tool calls (tag={tag})")
+
+    def _local_chat(self, messages, json_out, tag, max_tokens, temperature, use_cache, pid: str = ""):
         from .local import completion, LocalRequestError
 
         def request(entry, url, headers, model):
@@ -446,7 +539,7 @@ class LLM:
                     val = None
                 if val is not None:
                     self.tracker.add(self.stage, self.role, hit["model"], tag, hit["pin"], hit["pout"], 0, 0, True,
-                                     endpoint=entry["_key"], provider="local")
+                                     endpoint=entry["_key"], provider="local", prompt=pid)
                     return val
             for attempt in range(self.c["max_retries"] + 1):
                 t0 = time.time()
@@ -460,7 +553,7 @@ class LLM:
                 except (KeyError, IndexError, TypeError, ValueError) as exc:
                     raise LocalRequestError("Malformed chat completion response from local server") from exc
                 self.tracker.add(self.stage, self.role, actual_model, tag, pin, pout, 0, time.time() - t0, False,
-                                 endpoint=entry["_key"], provider="local")
+                                 endpoint=entry["_key"], provider="local", prompt=pid)
                 try:
                     value = json_object(text) if json_out else text
                 except ValueError as exc:
@@ -563,7 +656,8 @@ class LLM:
         extra = self.c.get("extra_body") or {}
         requests = [{"custom_id": k, "params": {**self._anthropic_params(ms, True, max_tokens, schema), **extra}} for k, (ms, _) in todo.items()]
         batch = self.client.with_options(max_retries=5).messages.batches.create(requests=requests)
-        pending.write_text(json.dumps({"id": batch.id, "tags": {k: t for k, (_, t) in todo.items()}}))
+        pending.write_text(json.dumps({"id": batch.id, "tags": {k: t for k, (_, t) in todo.items()},
+                                       "prompts": {k: prompt_of(ms) for k, (ms, _) in todo.items()}}))
         log(f"[batch] {len(requests)} requests sent to {self.name} as {batch.id}; half price, usually within the hour")
         self.batch_collect(pending, log)
         return held
@@ -592,7 +686,8 @@ class LLM:
             msg, tag = r.result.message, info["tags"].get(r.custom_id, "")
             u = msg.usage
             pin, pout = (u.input_tokens or 0) + (u.cache_creation_input_tokens or 0) + (u.cache_read_input_tokens or 0), u.output_tokens or 0
-            self.tracker.add(self.stage, self.role, self.model, tag, pin, pout, self._cost(pin, pout) * BATCH_DISCOUNT, 0.0, False, batch=True)
+            self.tracker.add(self.stage, self.role, self.model, tag, pin, pout, self._cost(pin, pout) * BATCH_DISCOUNT, 0.0, False,
+                             batch=True, prompt=(info.get("prompts") or {}).get(r.custom_id, ""))
             outs.append(pout)
             text = "".join(b.text for b in msg.content if b.type == "text")
             try:
