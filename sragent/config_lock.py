@@ -1,7 +1,7 @@
 """Settings that define a review are fixed once it has started.
 
-The first time a review is saved, the review-defining settings (LOCKED: the topic, the human-involvement
-condition, sampling) are recorded in store.json (meta.config_lock). Every later load compares the
+The first time a review is saved, the review-defining settings (LOCKED: the topic, and the run-file settings marked
+fixed in settings.SETTINGS: the human-involvement condition, sampling) are recorded in store.json (meta.config_lock). Every later load compares the
 current config with that record and refuses to continue when they differ, whichever way the config was
 edited (web interface, text editor, a changed include, --run-dir onto an existing folder). Nothing is
 spent and no output is mixed.
@@ -21,13 +21,12 @@ import copy
 import json
 import time
 
-from . import stagespec
+from . import settings, stagespec
 
 LOCKED = (
     "topic.key", "topic.question", "topic.seed_eligibility", "topic.protocol_file", "topic.screening_rules",
     "topic.records", "topic.extraction_fields", "topic.rob_tool_name", "topic.rob_domains",
-    "pipeline.human_mode", "pipeline.max_records", "pipeline.screen_sample_seed", "pipeline.fulltext_unclear",
-)
+) + settings.FIXED      # the run-file settings marked fixed in the one list of settings
 
 
 # a stage with a model has started when its first output exists (stagespec.STAGES)

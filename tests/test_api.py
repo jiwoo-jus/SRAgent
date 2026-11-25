@@ -37,7 +37,7 @@ def test_unsupported_provider():
         == "unsupported"   # a provider written in the cell wins over the catalog's
     with pytest.raises(ValueError, match="Unsupported API provider"):
         LLM(cfg, model_for(cfg, None), CostTracker(1), None)
-    with pytest.raises(ValueError, match="llm_defaults: unknown keys model"):   # models are chosen under models:
+    with pytest.raises(ValueError, match="unknown settings: llm_defaults.model"):   # models are chosen under models:
         load_config(None, {"llm_defaults": {"model": "gpt-6.1-sol"}})
 
 def test_example_configs():

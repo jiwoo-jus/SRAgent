@@ -17,13 +17,13 @@ import yaml
 from ..config import DEFAULTS, EVAL_ROLES, MODEL_STAGES, budget_limits, default_run_dir, is_benchmark, load_catalog, load_config, model_for
 from ..stagespec import roles_of
 from ..config_lock import pending
+from .. import settings
 
 KINDS = ("review", "benchmark")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$")
 TOPIC_KEYS = {"key", "question", "seed_eligibility", "screening_rules", "records", "extraction_fields",
               "rob_tool_name", "rob_domains", "protocol_file", "meta_analysis"}
 RUN_KEYS = set(DEFAULTS) | {"include", "topic"}
-SECTIONS = ("pipeline", "feedback", "eval", "local")
 
 
 def run_status(rd: Path) -> str:
@@ -283,11 +283,6 @@ class Library:
         unknown = set(data) - RUN_KEYS
         if unknown:
             warnings.append("unknown keys (ignored): " + ", ".join(sorted(unknown)))
-        for sec in SECTIONS:
-            if isinstance(data.get(sec), dict):
-                bad = set(data[sec]) - set(DEFAULTS[sec])
-                if bad:
-                    warnings.append(f"unknown {sec} keys (ignored): " + ", ".join(sorted(bad)))
         for inc in data.get("include") or []:
             if not (p.parent / inc).resolve().is_file():
                 errors.append(f"include: {inc} not found (paths are relative to this file's folder)")
@@ -431,33 +426,87 @@ class Library:
             j += 1
         return "\n".join(lines[:i] + block + lines[j:]) + "\n"
 
+    @staticmethod
+    def set_key(text: str, key: str, value) -> str:
+        """Write one setting (`pipeline.verify_rob`, or a top-level key) into YAML text, keeping everything else as
+        written: the line's own comment stays, a missing key is added at the end of its section, a missing section
+        at the end of the file."""
+        val = _flow_value(value)
+        lines = text.splitlines()
+        sec, name = key.split(".", 1) if "." in key else (None, key)
+
+        def put(i: int, indent: str, k: str) -> None:
+            """Line i is `k:` (its value on the line, or block lines below it): one line `k: val`, comment kept."""
+            rest = lines[i].split(":", 1)[1]
+            comment = _comment(rest)
+            j = i + 1
+            if not rest.split("#", 1)[0].strip():     # a block value (a list one item per line) below the key
+                while j < len(lines) and (not lines[j].strip() or len(lines[j]) - len(lines[j].lstrip()) > len(indent)
+                                          or lines[j].lstrip().startswith("- ") and lines[j].startswith(indent)):
+                    j += 1
+                while j > i + 1 and not lines[j - 1].strip():
+                    j -= 1
+            lines[i:j] = [f"{indent}{k}: {val}" + (f"   {comment}" if comment else "")]
+
+        if sec is None:
+            i = next((n for n, l in enumerate(lines) if re.match(rf"^{re.escape(name)}\s*:", l)), None)
+            if i is None:
+                while lines and not lines[-1].strip():
+                    lines.pop()
+                lines.append(f"{name}: {val}")
+            else:
+                put(i, "", name)
+            return "\n".join(lines) + "\n"
+        i = next((n for n, l in enumerate(lines) if re.match(rf"^{re.escape(sec)}\s*:", l)), None)
+        if i is None:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            return "\n".join(lines + [f"{sec}:", f"  {name}: {val}"]) + "\n"
+        rest = lines[i].split(":", 1)[1]
+        inline = rest.split("#", 1)[0].strip()
+        if inline:                                # a flow mapping on the section's line: {a: 1, b: 2}
+            d = yaml.safe_load(inline) or {}
+            d[name] = value
+            comment = _comment(rest)
+            lines[i] = f"{sec}: {_flow_value(d)}" + (f"   {comment}" if comment else "")
+            return "\n".join(lines) + "\n"
+        j, indent, last = i + 1, None, i
+        while j < len(lines) and (lines[j][:1] in (" ", "\t") or not lines[j].strip()):
+            if lines[j].strip() and not lines[j].lstrip().startswith("#"):
+                ind = lines[j][: len(lines[j]) - len(lines[j].lstrip())]
+                indent = indent or ind
+                if ind == indent and re.match(rf"^{re.escape(name)}\s*:", lines[j].lstrip()):
+                    put(j, indent, name)
+                    return "\n".join(lines) + "\n"
+                last = j
+            j += 1
+        lines.insert(last + 1, f"{indent or '  '}{name}: {val}")
+        return "\n".join(lines) + "\n"
+
     # ------------------------------------------------------------ new files
-    def _models_block(self, kind: str, folder: Path, b: dict) -> tuple[list[str], str]:
-        """llm_defaults and models.default.writer (the model of every stage and role) and, for a benchmark, the judge:
-        chosen by name from the catalog."""
+    def _models_block(self, kind: str, folder: Path, b: dict) -> tuple[dict, list[str], dict, str]:
+        """The request settings (llm_defaults), models.default.writer (the model of every stage and role) and, for a
+        benchmark, the judge: chosen by name from the catalog. Returns (llm_defaults, models lines, eval models, name)."""
         names = {m["name"] for m in self.catalog_models()}
         agent = b.get("agent_model") or ""
         effort = b.get("agent_effort") or "low"
         env = Path(os.path.relpath(self.base / "api_env.yaml", folder)).as_posix()
         if agent == "local":
-            lines = ["llm_defaults:                # request settings every model uses",
-                     f"  api_env: {env}   # optional local_api_key", "  max_tokens: 16000", "  concurrency: 32",
-                     "models:                      # models.<stage>.<role> over models.default; your vLLM servers are free",
+            llm = {"api_env": env, "max_tokens": 16000, "concurrency": 32}
+            lines = ["models:                      # models.<stage>.<role> over models.default; your vLLM servers are free",
                      "  default: {writer: {provider: local, model: auto}}"]
         else:
             if agent not in names:
                 raise ValueError(f"choose a model from {self.rel(self.catalog_path)}")
-            lines = ["llm_defaults:                # request settings every model uses",
-                     f"  api_env: {env}", "  max_tokens: 16000", "  concurrency: 6",
-                     "models:                      # models.<stage>.<role> over models.default; provider and price come from configs/models.yaml",
+            llm = {"api_env": env, "max_tokens": 16000, "concurrency": 6}
+            lines = ["models:                      # models.<stage>.<role> over models.default; provider and price come from configs/models.yaml",
                      f"  default: {{writer: {{model: {agent}, reasoning_effort: {effort}}}}}"]
-        judge = b.get("judge_model") or ""
+        judge, ev = b.get("judge_model") or "", {}
         if kind == "benchmark" and judge:
             if judge not in names:
                 raise ValueError(f"choose a judge model from {self.rel(self.catalog_path)}")
-            lines += ["eval:                         # sragent eval",
-                      f"  models: {{judge: {{model: {judge}, reasoning_effort: medium}}}}"]
-        return lines, ("local" if agent == "local" else agent)
+            ev = {"judge": {"model": judge, "reasoning_effort": "medium"}}
+        return llm, lines, ev, ("local" if agent == "local" else agent)
 
     @staticmethod
     def _name(s: str, what: str) -> str:
@@ -467,7 +516,9 @@ class Library:
         return s
 
     def run_text(self, kind: str, folder: Path, b: dict) -> str:
-        model_lines, models = self._models_block(kind, folder, b)
+        """A new run file: the models, the budget, and every setting that differs from its default (the form's
+        choices, else what settings.SETTINGS suggests for the people mode), each with its meaning as a comment."""
+        llm, model_lines, eval_models, models = self._models_block(kind, folder, b)
         mode = b.get("human_mode") or "human_in_the_loop"
         if mode not in ("human_in_the_loop", "agent_only"):
             raise ValueError("human_mode is human_in_the_loop or agent_only")
@@ -479,24 +530,36 @@ class Library:
         mr = int(mr) if mr not in (None, "", 0, "0") else None
         if mr and kind != "benchmark":
             raise ValueError("max_records (a sample) is for benchmark topics only")
+        vals = {"pipeline.human_mode": mode, **({"pipeline.fulltext_unclear": unclear} if unclear != "await" else {}),
+                **({"pipeline.max_records": mr} if mr else {}),
+                **settings.new_review(mode, b.get("settings") or {}, kind == "benchmark")}
+        for k, v in llm.items():           # the form's request settings over those that go with the model
+            vals.setdefault(f"llm_defaults.{k}", v)
+
+        def section(sec: str, comment: str, extra: dict | None = None) -> list[str]:
+            rows = [(s, vals[s.key]) for s in settings.SETTINGS if s.section == sec and s.key in vals]
+            if not rows and not extra:
+                return []
+            out = [f"{sec}:" + (f"   # {comment}" if comment else "")]
+            for k, v in (extra or {}).items():
+                out.append(f"  {k}: {_flow_value(v)}")
+            for s, v in rows:
+                own = s.key == "llm_defaults.api_env"
+                note = "the keys file in the project root" if own else "" if sec == "llm_defaults" else \
+                    s.label + (f" ({' | '.join(s.choices)})" if s.kind == "choice" else "")
+                out.append(f"  {s.name}: {_flow_value(v)}" + (f"   # {note}" if note else ""))
+            return out
+
         people = "agent only" if mode == "agent_only" else "human in the loop"
         lines = [f"# {kind.capitalize()} run: {folder.name} · {models} · {mr or 'all'} records · {people}.",
-                 "include:", "  - topic.yaml", *model_lines,
+                 "include:", "  - topic.yaml",
+                 *section("llm_defaults", "request settings every model uses"), *model_lines,
                  "cache_dir: .cache",
                  *budget_lines(float(b.get('budget_usd') or 10.0)),
                  f"contact_email: {_q(b.get('contact_email') or '')}          # Unpaywall open-access full texts need it",
-                 "pipeline:", f"  human_mode: {mode}"]
-        if unclear != "await":
-            lines.append(f"  fulltext_unclear: {unclear}")
-        if mode != "agent_only":
-            lines.append("  confirm_search: true     # the search runs with the query you confirm in the To-do list")
-            lines.append("  verify_screening: pending   # a second agent reads the records the screener could not decide; still undecided -> you (conflict: also where its overall answer and its criterion answers disagree; full_text / all: every decision)")
-            lines.append("  verify_rob: flagged      # risk-of-bias drafts with a reason for a second look go to the verifier; what it cannot settle -> you")
-            lines.append("  wait_for_pdfs: true      # the synthesis waits until the requested PDFs are supplied or declared not obtainable")
-        if mr:
-            lines.append(f"  max_records: {mr}")
-        if kind == "benchmark":
-            lines += ["eval:                      # for `sragent eval`", f"  budget_usd: {float(b.get('eval_budget_usd') or 8.0):g}"]
+                 *section("pipeline", ""), *section("update_policy", "out-of-date outputs: auto, propose or manual"),
+                 *section("feedback", ""),
+                 *section("eval", "for `sragent eval`", {"models": eval_models} if eval_models else None)]
         return "\n".join(lines) + "\n"
 
     def new_run(self, b: dict) -> dict:
@@ -597,6 +660,22 @@ def _parse_items(text: str, with_kind: bool) -> list[dict]:
         d["description"] = desc.strip()
         out.append(d)
     return out
+
+
+def _flow_value(v) -> str:
+    """A value on one YAML line (flow style)."""
+    return yaml.safe_dump(v, default_flow_style=True, allow_unicode=True, sort_keys=False, width=10**6).strip().removesuffix("...").strip()
+
+
+def _comment(rest: str) -> str:
+    """The comment after a value on one line ('' when there is none): the first ` #` after which the value parses."""
+    for m in re.finditer(r"\s#", rest):
+        try:
+            yaml.safe_load(rest[:m.start()])
+            return rest[m.start():].strip()
+        except yaml.YAMLError:
+            continue
+    return ""
 
 
 def _flow(d: dict) -> str:

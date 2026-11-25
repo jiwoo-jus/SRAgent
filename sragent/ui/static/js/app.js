@@ -101,7 +101,7 @@ function activate(t, noload){
   if (noload) return;
   render();
   if (NOCFG) return;      // no run file open: only the Configs page has data
-  if (t === "settings") loadModels();
+  if (t === "settings") { if (!(RS && rsChanged().length)) RS = null; loadModels(); }   // read the run file again, unless edits wait
   if (t === "studies") loadStudies();
   if (t === "activity") loadActivity();
 }
@@ -349,7 +349,7 @@ function renderTodo(){   // the To-do forms redraw the page they are on (a stage
   if (tab === "stage") renderStage(); else if (tab === "needs") renderNeeds(); else render();
 }
 /* protocol: ask the agent for a change in plain words, or edit criteria in place; then approve */
-const PC = {edit:null, ask:"", busy:""};
+const PC = {edit:null, groups:{}, ask:"", busy:""};
 const PC_CHIPS = ["Widen the design criterion to any non-randomised intervention study, including case series and case reports",
   "Add an English-language criterion", "Move the outcome criterion to the title/abstract stage", "Merge overlapping exclusion criteria"];
 function protocolCard(t){
@@ -367,8 +367,11 @@ function protocolCard(t){
           <button class="link small" onclick="PC.edit[${i}].remove=!PC.edit[${i}].remove;renderTodo()">${e.remove ? "keep" : "remove"}</button></div></td></tr>`;
     }
     return `<tr><td class="mono" style="font-weight:600">${esc(c.id)}</td><td>${badge(human(c.type), TT[c.type]||"", "sq")}</td><td class="small mut nowrap hide-xs">${esc(stg(c.stage))}</td>
-      <td>${esc(c.text)}${c.any_of ? ` <span class="xs mut">[any one of group ${esc(c.any_of)} suffices]</span>` : ""}</td></tr>`;
+      <td>${esc(c.text)}${c.any_of ? ` <span class="xs mut">[group ${esc(c.any_of)}${(t.groups||{})[c.any_of] ? ": " + esc(t.groups[c.any_of]) : ""} · any one suffices]</span>` : ""}</td></tr>`;
   }).join("");
+  const labels = PC.edit ? [...new Set(PC.edit.filter(e => !e.remove && (e.any_of||"").trim()).map(e => e.any_of.trim()))] : [];
+  const gnames = labels.length ? `<div class="small" style="font-weight:600;margin-bottom:6px">Group names <span class="xs mut" style="font-weight:400">(a label for people: no decision changes, and an approval stays)</span></div>
+      ${labels.map(g => `<div class="field" style="margin-bottom:6px"><label class="xs mut" style="min-width:64px">Group ${esc(g)}</label><input value="${esc(PC.groups[g]||"")}" placeholder="e.g. human model studied: cells, tissue or pregnant women" oninput="PC.groups['${esc(g)}']=this.value"></div>`).join("")}` : "";
   const revs = (t.revisions || []).map(r => `<div class="small" style="margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px">
       ${r.instruction ? `<span class="mut">You:</span> ${esc(r.instruction)}<br>` : ""}<span class="mut">${r.actor === "agent" ? "Agent:" : "Edited:"}</span> ${esc(r.explanation || r.reason || "")}
       ${r.changed && (r.changed.changed||[]).concat(r.changed.added||[], r.changed.removed||[]).length ? `<span class="xs mut">(changed ${esc((r.changed.changed||[]).join(", "))}${(r.changed.added||[]).length ? "; added " + esc(r.changed.added.join(", ")) : ""}${(r.changed.removed||[]).length ? "; removed " + esc(r.changed.removed.join(", ")) : ""})</span>` : ""}</div>`).join("");
@@ -379,7 +382,7 @@ function protocolCard(t){
       ${PC.edit ? "" : `<button class="btn sm ghost" onclick="pcEditStart()">${ic("edit","sm")} Edit criteria</button>`}</div>
     <div class="card-b"><div class="q">${esc(t.question)}</div>
       <div class="tw" style="border:1px solid var(--line);border-radius:10px;margin-bottom:14px"><table class="crit"><thead><tr><th>ID</th><th>Type</th><th class="hide-xs">Applied at</th><th>Criterion</th></tr></thead><tbody>${rows}</tbody></table></div>
-      ${PC.edit ? `<div class="row" style="gap:8px;margin-bottom:14px"><button class="btn primary" onclick="pcEditSave()">Save criteria (no LLM)</button><button class="btn" onclick="pcEditAdd()">Add a criterion</button><button class="btn" onclick="PC.edit=null;renderTodo()">Cancel</button></div>` : ""}
+      ${PC.edit ? `${gnames}<div class="row" style="gap:8px;margin-bottom:14px"><button class="btn primary" onclick="pcEditSave()">Save criteria (no LLM)</button><button class="btn" onclick="pcEditAdd()">Add a criterion</button><button class="btn" onclick="PC.edit=null;renderTodo()">Cancel</button></div>` : ""}
       <div style="margin-top:4px"><div class="small" style="font-weight:600">Ask the agent to change it</div>
         <div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0">${PC_CHIPS.map(c => `<button class="btn sm ghost" onclick="pcAsk(${JSON.stringify(c).replace(/"/g, "&quot;")})">${esc(c)}</button>`).join("")}</div>
         <div class="field"><input placeholder="e.g. split I2 by strategy type; drop E6; require a comparator" value="${esc(PC.ask)}" oninput="PC.ask=this.value" onkeydown="if(event.key==='Enter')pcAsk(this.value)">
@@ -416,7 +419,7 @@ function verifyBox(v){
     ${(v.differs_on||[]).map(d => `<div class="xs mut" style="margin-top:3px">${esc(d.id)}: ${esc(d.assessment)}${d.reason ? " · " + esc(d.reason) : ""}${(d.evidence||[]).length ? ` <span class="mono">${esc(d.evidence.join(", "))}</span>` : ""}</div>`).join("")}
     <div style="margin-top:6px">${badge(o[0], o[1], "dot")}</div></div>`;
 }
-function pcEditStart(){ const t = S.todos.find(x => x.kind === "protocol"); PC.edit = (t.criteria || []).map(c => ({...c})); renderTodo(); }
+function pcEditStart(){ const t = S.todos.find(x => x.kind === "protocol"); PC.edit = (t.criteria || []).map(c => ({...c})); PC.groups = {...(t.groups || {})}; renderTodo(); }
 function pcEditAdd(){
   const t = S.todos.find(x => x.kind === "protocol"); const n = PC.edit.filter(c => c.type === "inclusion").length + 1;
   let id = "I" + n; while (PC.edit.some(c => c.id === id)) id = id + "b";
@@ -425,7 +428,7 @@ function pcEditAdd(){
 async function pcCall(body, busy){
   PC.busy = busy; renderTodo();
   const r = (await runOp(...(body.op === "revise" ? ["protocol.revise", {instruction: body.instruction}, "Ask the agent to change the protocol"]
-                                                 : ["protocol.edit_criteria", {criteria: body.criteria, note: body.note || ""}, "Change the criteria"]))) || {ok: false, message: "cancelled"};
+                                                 : ["protocol.edit_criteria", {criteria: body.criteria, groups: body.groups || {}, note: body.note || ""}, "Change the criteria"]))) || {ok: false, message: "cancelled"};
   PC.busy = "";
   const m = document.getElementById("m-protocol"); if (m) msg(m, r);
   if (!r.ok) toast(r.message || r.error || "Failed", true); else toast(r.message || "Done");
@@ -434,7 +437,7 @@ async function pcCall(body, busy){
 }
 async function pcEditSave(){
   const crit = PC.edit.map(c => ({id:c.id, type:c.type, stage:c.stage, text:c.text, any_of:(c.any_of||"").trim(), remove:!!c.remove}));
-  const r = await pcCall({op:"edit", criteria:crit}, "Saving…");
+  const r = await pcCall({op:"edit", criteria:crit, groups:PC.groups}, "Saving…");
   if (r.ok) { PC.edit = null; delete answers["protocol"]; renderTodo(); }
 }
 async function pcAsk(text){
@@ -527,7 +530,7 @@ function searchRanCard(t){
       <details data-k="ssq-${v.id}" style="margin-top:4px"><summary class="xs">query</summary><div class="xs mono" style="white-space:pre-wrap;word-break:break-word">${esc(v.query)}</div></details></td>
       <td class="r nowrap"><b>${fmt(v.count)}</b><div class="xs mut">hits</div></td></tr>`).join("");
   return `<div class="card"><div class="card-b">
-    <div class="small"><b>${esc(r.database || "PubMed")}</b> · ${fmt(r.hits)} hits · ${fmt(r.retrieved)} fetched${t.retmax ? ` (cap ${fmt(t.retmax)})` : ""} · ${fmt(r.records)} records after removing ${fmt(r.duplicates)} duplicates · query by ${esc(r.source || "the agent")}${t.confirmed ? ` (${esc(t.confirmed.ts || "")})` : ""}</div>
+    <div class="small"><b>${esc(r.database || "PubMed")}</b> · ${fmt(r.hits)} hits · ${fmt(r.retrieved)} fetched${t.retmax ? ` (cap ${fmt(t.retmax)})` : ""}${r.no_record ? ` · ${fmt(r.no_record)} with no article record (book chapters)` : ""} · ${fmt(r.duplicates)} duplicates removed · <b>${fmt(r.records)}</b> records to screen · query by ${esc(r.source || "the agent")}${t.confirmed ? ` (${esc(t.confirmed.ts || "")})` : ""}</div>
     ${r.hits > r.retrieved ? `<div class="callout warn" style="margin:10px 0">${ic("warn")}<div class="grow">${fmt(r.hits - r.retrieved)} hits were never fetched (the run's record cap). To see them, raise <code>pubmed_retmax</code> in the topic file or narrow the query, in a new run folder.</div></div>` : ""}
     <div class="xs mono" style="white-space:pre-wrap;word-break:break-word;margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px">${esc(r.query || "")}</div>
     ${vars.length ? `<div class="small" style="font-weight:600;margin-top:14px">The alternatives that were considered</div><div class="tw"><table><tbody>${rows}</tbody></table></div>` : ""}
@@ -630,7 +633,7 @@ async function saveElig(){
 function pdfPanel(ft, compact){
   const pm = ft.pmids || [], dois = ft.dois || [];
   const q = encodeURIComponent(pm.map(p => p + "[pmid]").join(" OR "));
-  const nNew = (S.fulltext.new_files||[]).length;
+  const A = S.fulltext.added || {new: [], ignored: [], wrong: []}, nNew = A.new.length;
   const added = ft.files.filter(x => x.present).length, total = ft.files.length;
   const rows = ft.files.map(x => `<tr><td>${x.present ? badge("added","ok","dot") : badge("missing","","dot")}</td>
       <td class="nowrap"><code style="word-break:normal">${esc(x.filename)}</code></td>
@@ -638,7 +641,7 @@ function pdfPanel(ft, compact){
       <td class="nowrap r">${x.priority===2 && !x.present ? `<button class="btn sm" onclick="pdfUnwant('${x.rid}')">Decide without it</button>` : ""}
         ${!x.present ? `<button class="btn sm" onclick="pdfUnavailable('${x.rid}')">Not obtainable</button>` : ""}</td></tr>`).join("");
   return `<div class="card">
-    <div class="card-h"><div class="grow"><h3>${added} of ${total} added</h3><div class="sub">Name each file <code>&lt;PMID&gt;.pdf</code>; the agent picks them up when you process them.</div></div>
+    <div class="card-h"><div class="grow"><h3>${added} of ${total} added</h3><div class="sub">Name each file <code>&lt;PMID&gt;.pdf</code>; Full-text screening reads and screens the files you add.</div></div>
       <div style="width:160px" class="bar"><i style="width:${total ? Math.round(100*added/total) : 0}%"></i></div></div>
     <div class="ftsteps">
       <div class="fts"><div class="n">1</div><div style="min-width:0"><b>Find the papers</b>
@@ -652,9 +655,10 @@ function pdfPanel(ft, compact){
       <div class="fts"><div class="n">2</div><div style="min-width:0"><b>Save each PDF in this folder</b>
         <div class="field"><input readonly value="${esc(S.fulltext.dir)}" aria-label="Folder"><button class="btn" data-v="${esc(S.fulltext.dir)}" onclick="copyText(this.dataset.v, this)">${ic("copy","sm")} Copy path</button></div>
         <div class="hint" style="margin-top:4px">For example <code>${esc((ft.files[0]||{}).filename||"30157389.pdf")}</code>. The file list below has the name for every study.</div></div></div>
-      <div class="fts"><div class="n">3</div><div><b>Process the added files</b>
-        <div class="row"><button class="btn primary" onclick="processPdfs(this)" ${nNew?"":"disabled"}>${ic("play","sm")} Process added PDFs${nNew ? ` (${nNew})` : ""}</button>
-          <span class="hint">${nNew ? `${nNew} new file${nNew>1?"s":""} found in the folder.` : "No new files in the folder yet."}</span><span class="msg pdfmsg"></span></div></div></div>
+      <div class="fts"><div class="n">3</div><div style="min-width:0"><b>Full-text screening reads them</b>
+        <div class="row"><span class="hint">${nNew ? `${nNew} new PDF${nNew>1?"s":""} for forwarded studies · read and screened at Full-text screening` : "No new files for forwarded studies in the folder."}</span>
+          ${nNew ? `<button class="btn sm" onclick="go('#/stage/eligibility')">Open Full-text screening ${ic("arrowR","sm")}</button>` : ""}</div>
+        ${addedNotes(A)}</div></div>
     </div>
     <div class="card-f" style="display:block">
       <details data-k="ftlist" ${compact?"":"open"}><summary>File list (${total})</summary>
@@ -899,7 +903,7 @@ function estimate(){
     if (e.error) { el.innerHTML = `<span class="err">${esc(e.error)}</span>`; return; }
     const rows = (e.rows||[]).map(r => `<tr title="${r.in_per_call.toLocaleString()} in / ${r.out_per_call.toLocaleString()} out tokens per call · ${esc(r.source)}"><td>${esc(r.stage)}${r.model ? `<div class="xs mut">${esc(r.model)} · ${esc(r.effort)}</div>` : ""}</td><td class="r num mut">${r.calls}×</td><td class="r num">${usd(r.usd,3)}</td></tr>`).join("");
     const spent = e.spent_so_far !== undefined ? `<div class="hint" style="margin-top:12px">Already spent in this run folder: ${usd(e.spent_so_far)}. Cached calls are free and are not counted again.</div>` : "";
-    if (!rows && !e.note) { el.innerHTML = `<div class="est-big">$0</div><p class="small" style="margin:8px 0 0">Nothing left to run for this choice. It is already done, or waiting for your decisions in the To-do list.</p>${spent}`; return; }
+    if (!rows && !e.note) { el.innerHTML = `<div class="est-big">$0</div><p class="small" style="margin:8px 0 0">Nothing left to run for this choice. It is already done, or waiting for your decisions (Needs you).</p>${spent}`; return; }
     el.innerHTML = `<div class="est-big">${usd(e.total_usd)}</div><div class="small mut" style="margin-top:2px">likely $${e.range_usd[0]} to $${e.range_usd[1]}</div>
       ${rows ? `<table class="est-t" style="margin-top:12px"><thead><tr><th>Stage</th><th class="r">Calls</th><th class="r">Cost</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
       ${e.note ? `<div class="hint" style="margin-top:10px">${esc(e.note)}</div>` : ""}${spent}`;
@@ -913,10 +917,12 @@ async function testModel(){
 async function stopRun(){ await api("/api/stop", {}); toast("Stopping the job; finished work is kept"); setTimeout(() => refresh(true), 800); }
 
 /* ---------------- full texts ---------------- */
-async function processPdfs(btn){
-  const r = await runOp("retrieve.process_added_files", {}, "Process the files added to the full-text folder");
-  const m = r && btn && btn.parentElement.querySelector(".pdfmsg");
-  if (m) m.innerHTML = r.ok ? `<span class="saved">${ic("check","sm")} Started; progress is in Activity</span>` : `<span class="err">${esc(r.message)}</span>`;
+/* files in the folder that are not used: a name no forwarded study has, or another paper under a study's name */
+function addedNotes(A){
+  const li = xs => xs.map(x => `<li><code>${esc(x.file)}</code> · ${esc(x.why)}</li>`).join("");
+  const wrongs = A.wrong.map(x => ({file: x.file, why: x.why.replace(x.file + " ", "")}));
+  return (A.ignored.length ? `<details style="margin-top:8px"><summary class="xs">${A.ignored.length} file${A.ignored.length>1?"s":""} ignored</summary><ul class="xs">${li(A.ignored)}</ul></details>` : "")
+    + (A.wrong.length ? `<details style="margin-top:8px" open><summary class="xs">${A.wrong.length} file${A.wrong.length>1?"s":""} that may be another paper</summary><ul class="xs">${li(wrongs)}</ul></details>` : "");
 }
 
 /* ---------------- shared: model picker for agent jobs ---------------- */
@@ -979,7 +985,7 @@ function renderStudies(){
      <textarea id="revc" oninput="ST.revc=this.value" placeholder="e.g. 'Re-check every population statement for scope' or a note for your co-reviewer">${esc(ST.revc||"")}</textarea>
      ${judging() ? `<div class="row" style="margin-top:10px"><span class="small mut">Agent model</span>${modelPicker(ST, "agent")}
        <button class="btn primary" onclick="reviewComment(true)">${ic("bot","sm")} Send to the agent</button><button class="btn" onclick="reviewComment(false)">Save as a comment only</button><span id="revcm" class="msg"></span></div>
-     <div class="hint" style="margin-top:8px">Sent comments go through the same check as feedback: the agent finds the output it is about, checks it against the source and proposes a change set that you approve in the To-do list.</div>`
+     <div class="hint" style="margin-top:8px">Sent comments go through the same check as feedback: the agent finds the output it is about, checks it against the source and proposes a change set that you approve in Needs you.</div>`
      : `<div class="row" style="margin-top:10px"><button class="btn" onclick="reviewComment(false)">Save as a comment</button><span id="revcm" class="msg"></span></div><div style="margin-top:8px">${AGENT_ONLY_NOTE}</div>`}</div></details>
    <div class="card"><div class="card-b flush tw"><table class="hover"><thead><tr><th>Study</th><th>Status</th><th>RoB</th><th>Flags</th><th class="hide-sm">Cited in</th><th class="hide-sm"></th></tr></thead><tbody>${rows}</tbody></table>
      ${F.length ? "" : `<div class="empty">No studies match this filter.</div>`}
@@ -1057,15 +1063,26 @@ function renderStudy(){
     <label>Note for the agent</label><div><textarea placeholder="Optional, e.g. 'the table on page 5 has the steady-state troughs'" oninput="ST.rr.note=this.value">${esc(rr.note||"")}</textarea>
       <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" ${rr.propagate?"checked":""} onchange="ST.rr.propagate=this.checked;studyEst()"> Also propose updates to the outputs that depend on it (recommended)</label></div>
     <label></label><div class="row"><button class="btn primary" ${rr.step?"":"disabled"} onclick="doRerun()">${ic("play","sm")} Re-run</button><span id="rrest" class="small mut"></span><span id="rrmsg" class="msg"></span></div>
-    </div><div class="hint" style="margin-top:14px">The new result is not applied directly. It appears as a proposal (with the dependent changes) in the To-do list and below; accepting it updates everything at once. Comments at the bottom of this page can also be sent to the agent.</div></div></details>`);
+    </div><div class="hint" style="margin-top:14px">The new result is not applied directly. It appears as a proposal (with the dependent changes) in Needs you and below; accepting it updates everything at once. Comments at the bottom of this page can also be sent to the agent.</div></div></details>`);
 
   const editBar = (label) => `${editNote()}${impactLine()}<div class="row" style="margin-top:12px"><button class="btn primary" onclick="saveEdit()">${label}</button><button class="btn ghost" onclick="ST.edit=null;renderStudy()">Cancel</button><span id="edmsg" class="msg"></span></div>`;
   // screening
   if (d.screening) {
     const s = d.screening;
     const AS = {met:"ok", not_met:"bad"};
-    const crit = s.criteria.map(c => `<tr><td class="nowrap"><b class="mono">${esc(c.id)}</b><div class="xs mut">${esc(c.type)}</div></td><td class="small" style="min-width:180px">${esc(c.text)}</td>
-        <td>${badge(human(c.assessment), AS[c.assessment] || "warn", "sq")}${c.settled ? `<div class="xs mut" style="margin-top:4px">agent said "${esc(c.model_assessment)}": ${esc(c.settled)}</div>` : ""}${c.reason ? `<div class="xs mut" style="margin-top:4px;max-width:260px">${esc(c.reason)}</div>` : ""}</td><td style="min-width:300px">${evList(c.evidence)}</td></tr>`).join("");
+    const critRow = c => `<tr><td class="nowrap" style="${c.any_of ? "padding-left:22px" : ""}"><b class="mono">${esc(c.id)}</b><div class="xs mut">${esc(c.type)}</div></td><td class="small" style="min-width:180px">${esc(c.text)}</td>
+        <td>${badge(human(c.assessment), AS[c.assessment] || "warn", "sq")}${c.settled ? `<div class="xs mut" style="margin-top:4px">agent said "${esc(c.model_assessment)}": ${esc(c.settled)}</div>` : ""}${c.reason ? `<div class="xs mut" style="margin-top:4px;max-width:260px">${esc(c.reason)}</div>` : ""}</td><td style="min-width:300px">${evList(c.evidence)}</td></tr>`;
+    // the members of an any_of group together, under a line saying where the group stands
+    const G = Object.fromEntries((s.groups || []).map(g => [g.id, g])), shown = new Set();
+    const crit = s.criteria.map(c => {
+      if (!c.any_of || !G[c.any_of]) return critRow(c);
+      if (shown.has(c.any_of)) return "";
+      shown.add(c.any_of);
+      const g = G[c.any_of];
+      return `<tr><td colspan="4" class="small" style="background:var(--surface)"><b>Group ${esc(g.id)}</b>${g.name ? ` · ${esc(g.name)}` : ""} <span class="mut">(any one is enough)</span>:
+          ${badge(g.status === "met" ? "met via " + g.via.join(", ") : human(g.status), AS[g.status] || "warn", "sq")}</td></tr>`
+        + s.criteria.filter(x => x.any_of === c.any_of).map(critRow).join("");
+    }).join("");
     const crits = s.criteria.map(c => c.id);
     const ed = E.kind === "screen" ? `<div class="robedit"><div class="form">
         <label>Decision</label><div><div class="seg">${["include","exclude","awaiting"].map(v => `<button class="${E.decision===v?"on":""}" onclick="ST.edit.decision='${v}';renderStudy()">${human(v)}</button>`).join("")}</div></div>
@@ -1094,7 +1111,7 @@ function renderStudy(){
       `<div class="tw" style="margin:-16px -18px"><table><thead><tr><th>Item</th><th>Value</th><th>Evidence</th></tr></thead><tbody>${rows}</tbody></table></div>
        ${editing ? "" : x.fields.filter(f => f.columns && (f.rows || []).length).map(rowsTable).join("")}
        ${editing?`<div style="margin-top:28px">${editBar("Save (no LLM)")}</div>
-       <div class="hint" style="margin-top:8px">The cited sentences stay as the agent's evidence; your value is marked as edited, and the outputs that use it are listed in the To-do list for an optional update.</div>`:""}`,
+       <div class="hint" style="margin-top:8px">The cited sentences stay as the agent's evidence; your value is marked as edited, and the outputs that use it are listed in Needs you for an optional update.</div>`:""}`,
       editing || !judging() ? "" : `<button class="btn sm" onclick="editExt()">${ic("edit","sm")} Edit values</button>`, "s-ext"));
   }
   // rob
@@ -1144,7 +1161,7 @@ function renderStudy(){
     <div class="row"><span class="small mut">About</span><select id="ctarget" onchange="ST.ctarget=this.value">${targets.map(([v,l]) => `<option value="${v}" ${ST.ctarget===v?"selected":""}>${esc(l)}</option>`).join("")}</select></div>
     <textarea id="ctext" style="margin-top:8px" placeholder="Your comment" oninput="ST.rcomment=this.value">${esc(ST.rcomment)}</textarea>
     ${judging() ? `<div class="row" style="margin-top:10px"><button class="btn primary" onclick="studyComment(true)">${ic("bot","sm")} Send to the agent</button><button class="btn" onclick="studyComment(false)">Save as a comment only</button><span id="cmsg" class="msg"></span></div>
-    <div class="hint" style="margin-top:8px">"Send to the agent" uses the model chosen under "Ask the agent" above. The agent checks your comment against the source text; if it agrees it proposes a revision (shown above and in the To-do list), if it disagrees it explains why.</div>`
+    <div class="hint" style="margin-top:8px">"Send to the agent" uses the model chosen under "Ask the agent" above. The agent checks your comment against the source text; if it agrees it proposes a revision (shown above and in Needs you), if it disagrees it explains why.</div>`
     : `<div class="row" style="margin-top:10px"><button class="btn" onclick="studyComment(false)">Save as a comment</button><span id="cmsg" class="msg"></span></div><div style="margin-top:10px">${AGENT_ONLY_NOTE}</div>`}</div>`, "", "s-com"));
   // history
   out.push(sec(`History <span class="cnt">${d.history.length}</span>`, `<div class="tw" style="margin:-16px -18px"><table><thead><tr><th>When</th><th>Output</th><th>What</th><th>Who</th><th>Why</th></tr></thead><tbody>
@@ -1167,7 +1184,7 @@ function impactLine(){
   }
   const I = ST.impact, reach = Object.entries(I.reach || {});
   if (!reach.length) return `<div class="hint" style="margin-top:8px">${ic("info","sm")} No other output depends on this one.</div>`;
-  return `<div class="callout info" style="margin:10px 0 0;font-size:12.5px">${ic("info")}<div>This change would reach ${reach.map(([t, ids]) => `<b>${ids.length}</b> ${esc(t)}${ids.length>1?"s":""} (${ids.slice(0,4).map(esc).join(", ")}${ids.length>4?", …":""})`).join(", ")}${I.cost && I.cost.total_usd != null ? `; bringing them up to date costs about ${usd(I.cost.total_usd)}` : ""}. After saving, the To-do list offers the update.</div></div>`;
+  return `<div class="callout info" style="margin:10px 0 0;font-size:12.5px">${ic("info")}<div>This change would reach ${reach.map(([t, ids]) => `<b>${ids.length}</b> ${esc(t)}${ids.length>1?"s":""} (${ids.slice(0,4).map(esc).join(", ")}${ids.length>4?", …":""})`).join(", ")}${I.cost && I.cost.total_usd != null ? `; bringing them up to date costs about ${usd(I.cost.total_usd)}` : ""}. After saving, Needs you offers the update.</div></div>`;
 }
 function editNote(){ return `<div class="form" style="margin-top:12px"><label>Note (kept in the history)</label><input placeholder="Optional" value="${esc((ST.edit||{}).note||"")}" oninput="ST.edit.note=this.value"></div>`; }
 function editSyn(id){ const s = ST.d.synthesis.find(x => x.id === id); ST.edit = {kind:"syn", node:id, text:s.text, cites:s.cites.join(", "), note:""}; renderStudy(); }
@@ -1311,20 +1328,9 @@ const KIND_SUB = {run:"A run = the folder's topic + the models it chooses + run 
   topic:"What to review: question, eligibility, records, extraction fields and risk-of-bias domains. Shared by every run file in this folder.",
   catalog:"Facts about each model (provider, price), written once. Run files choose models from it by name.", other:"A YAML file under configs/."};
 const CF_HELP = {
-  run:`<p style="margin-top:0"><code>include:</code> loads this folder's <code>topic.yaml</code>; keys written here override it, and nested sections merge key by key. Anything not written takes its default. Models are chosen by name per stage and role (<code>models.default.writer</code>, <code>models.&lt;stage&gt;.writer</code> or <code>.verifier</code>, <code>eval.models.judge</code>); their provider and price come from <code>configs/models.yaml</code>.</p>
-    <table class="sumt keys"><tbody>
-    <tr><td><code>budget</code></td><td>required: <code>total_usd</code> (hard ceiling of the run folder) and <code>stages</code>, a limit for every stage that calls a model (a number or <code>unlimited</code>); Settings → Budget edits it</td></tr>
-    <tr><td><code>contact_email</code></td><td>sent to NCBI, Unpaywall, OpenAlex; Unpaywall needs it</td></tr>
-    <tr><td><code>pipeline.human_mode</code></td><td><code>human_in_the_loop</code> or <code>agent_only</code></td></tr>
-    <tr><td><code>pipeline.fulltext_unclear</code></td><td><code>await</code> · <code>include</code> · <code>exclude</code> (agent_only: not await)</td></tr>
-    <tr><td><code>pipeline.reassess_excluded</code></td><td>after a criterion changes, excluded records read again: <code>all</code> (every one, so each has an answer on every criterion; the default) · <code>needed</code> (only if the answer could bring them back). Saving edited criteria lets you choose for that change.</td></tr>
-    <tr><td><code>pipeline.max_records</code></td><td>benchmark only: screen a sample</td></tr>
-    <tr><td><code>pipeline.verify_screening</code></td><td>which screening decisions a second agent reads: <code>off</code> · <code>pending</code> (undecided) · <code>conflict</code> (also where the screener's overall answer and its criterion answers disagree) · <code>full_text</code> (every full-text decision) · <code>all</code> (also title/abstract exclusions)</td></tr>
-    <tr><td><code>pipeline.verify_rob</code></td><td><code>off</code> (flagged risk-of-bias drafts go to you) · <code>flagged</code> (the verifier reads them first)</td></tr>
-    <tr><td><code>pipeline.citation_chasing</code></td><td>follow references and citations of included studies (true); <code>false</code> skips it</td></tr>
-    <tr><td><code>feedback.auto_accept</code></td><td>apply proposals without confirmation (false)</td></tr>
-    <tr><td><code>eval.budget_usd</code></td><td>benchmark only, per evaluation (8.0)</td></tr></tbody></table>
-    <p class="hint" style="margin-bottom:0">Every key is listed in <code>configs/README.md</code>. API keys never go here; they live in <code>api_env.yaml</code>.</p>`,
+  run:`<p style="margin-top:0"><code>include:</code> loads this folder's <code>topic.yaml</code>; keys written here override it, and nested sections merge key by key. Anything not written takes its default. Models are chosen by name per stage and role (<code>models.default.writer</code>, <code>models.&lt;stage&gt;.writer</code> or <code>.verifier</code>, <code>eval.models.judge</code>); their provider and price come from <code>configs/models.yaml</code>. <code>budget</code> is required: <code>total_usd</code> and a limit for every stage that calls a model (Settings → Budget edits it).</p>
+    @SETTINGS@
+    <p class="hint" style="margin-bottom:0">The Settings page edits all of them (Advanced included); every key is listed in <code>configs/README.md</code>. API keys never go here; they live in <code>api_env.yaml</code>.</p>`,
   topic:`<table class="sumt keys"><tbody>
     <tr><td><code>key</code></td><td>short id</td></tr>
     <tr><td><code>question</code></td><td>the review question</td></tr>
@@ -1341,6 +1347,12 @@ const CF_HELP = {
     <tr><td><code>note</code></td><td>free text</td></tr></tbody></table>
     <p class="hint" style="margin-bottom:0">The Run page and the New review form offer every model listed here. Removing a model that a run file still uses is refused.</p>`,
   other:`<p style="margin:0">This file is not a run, topic or catalog file, so only its YAML syntax is checked.</p>`};
+function cfHelp(kind){
+  const h = CF_HELP[kind] || CF_HELP.other;
+  if (kind !== "run") return h;
+  const items = ((CF.L && CF.L.settings && CF.L.settings.items) || []).filter(it => it.form && !it.advanced);
+  return h.replace("@SETTINGS@", items.length ? `<table class="sumt keys"><tbody>${items.map(it => `<tr><td><code>${esc(it.key)}</code></td><td>${esc(it.help)}${it.choices.length ? ` <span class="mut">(${it.choices.map(esc).join(" · ")})</span>` : ""}${it.fixed ? " <b>Fixed once the review has started.</b>" : ""}</td></tr>`).join("")}</tbody></table>` : "");
+}
 const editHash = p => "#/configs/edit/" + encodeURIComponent(p);
 function openConfig(p){
   if (CF.dirty && !confirm("Discard your unsaved changes to " + CF.path + "?")) return;
@@ -1438,7 +1450,8 @@ async function dupConfig(p){
 async function openEditor(path){
   CF.path = path; CF.dirty = false; CF.chk = null; CF.file = null;
   $("#v-configs").innerHTML = loadingCard("Opening " + esc(path) + "…");
-  const f = await api("/api/config_file?path=" + encodeURIComponent(path));
+  const [f] = await Promise.all([api("/api/config_file?path=" + encodeURIComponent(path)),
+    CF.L ? null : api("/api/configs").then(L => { CF.L = CF.L || L; })]);   // the settings list for the help
   if (CF.path !== path) return;
   if (!f || f.error || f.text == null) {
     $("#v-configs").innerHTML = `<div class="crumbs"><a href="#/configs" onclick="event.preventDefault();go('#/configs')">Configs</a></div>
@@ -1462,7 +1475,7 @@ function renderEditor(){
           <span class="hint grow nowrap hide-sm">Ctrl+S saves · Tab indents</span><span id="ed-msg" class="msg"></span></div></div>
     </div><aside>
       <div class="card"><div class="card-h"><h2>Check</h2><span id="chk-badge"></span></div><div class="card-b" id="chk"><span class="mut small">Checking…</span></div></div>
-      <div class="card"><div class="card-h"><h2>Keys</h2></div><div class="card-b small">${CF_HELP[f.kind] || CF_HELP.other}</div></div>
+      <div class="card"><div class="card-h"><h2>Keys</h2></div><div class="card-b small">${cfHelp(f.kind)}</div></div>
     </aside></div>`;
   const ta = $("#ed"); ta.value = CF.text;
   ta.addEventListener("input", () => { CF.text = ta.value; setDirty(CF.text !== CF.file.text); scheduleCheck(); });
@@ -1624,11 +1637,11 @@ async function renderNewForm(){
   if (CF.sub === "new-topic") {
     if (!CF.nt) CF.nt = {key:"", question:"", seed_eligibility:"", source:"pubmed", maxdate:today(), pubmed_retmax:1000, records_file:"",
       extraction_fields:NT_FIELDS, rob_tool_name:"RoB 2", rob_domains:NT_ROB, agent_model:catDefault(), agent_effort:"low", human_mode:"human_in_the_loop",
-      fulltext_unclear:"include", budget_usd:10, contact_email:"", run_name:"run"};
+      fulltext_unclear:"include", budget_usd:10, contact_email:"", run_name:"run", settings:{}};
   } else {
     const topics = CF.L.topics.filter(t => !t.template);
     if (!CF.nr || (CF.arg && CF.nr.topic_path !== CF.arg)) CF.nr = {topic_path: CF.arg || (topics[0] || {}).path || "", name:"", named:false, agent_model:catDefault(), agent_effort:"low", judge_model:catJudge(catDefault()),
-      human_mode:"human_in_the_loop", fulltext_unclear:"include", budget_usd:10, max_records:"", contact_email:""};
+      human_mode:"human_in_the_loop", fulltext_unclear:"include", budget_usd:10, max_records:"", contact_email:"", settings:{}};
   }
   drawNewForm();
 }
@@ -1657,6 +1670,20 @@ function peopleFields(o){
     <label>Contact email</label><div><input type="email" style="width:100%;max-width:360px" placeholder="you@example.org" value="${esc(o.contact_email)}" oninput="setNf('contact_email',this.value)">
       <div class="hint">Sent to NCBI, Unpaywall and OpenAlex. Unpaywall needs it to find open-access full texts.</div></div>`;
 }
+/* the run settings of a new run file (sragent/settings.py): the form's own fields and the model's request settings
+   aside, each main setting with the value suggested for the people mode; only values that differ from the default
+   are written. Advanced ones are on the Settings page once the review is open. */
+const NEW_FORM_OWN = ["pipeline.human_mode", "pipeline.fulltext_unclear", "pipeline.max_records", "contact_email"];
+function newSettings(o, bench){
+  const L = CF.L && CF.L.settings;
+  if (!L) return "";
+  const items = L.items.filter(it => it.form && !it.advanced && it.group !== "requests" && !NEW_FORM_OWN.includes(it.key) && (!it.benchmark || bench));
+  const val = it => it.key in o.settings ? o.settings[it.key] : (it.suggest || {})[o.human_mode] ?? it.default;
+  return `<h3 style="margin:22px 0 4px">Settings</h3><div class="hint">Start values for ${o.human_mode === "agent_only" ? "an agent-only" : "a human-in-the-loop"} review; change them later on the Settings page, which also has the advanced ones.</div>`
+    + L.groups.map(g => { const its = items.filter(it => it.group === g.key);
+        return its.length ? `<h3 style="margin:16px 0 10px;font-size:13px" class="mut">${esc(g.label)}</h3><div class="form">${its.map(it => settingField(it, val(it), "nfSet", false)).join("")}</div>` : ""; }).join("");
+}
+function nfSet(k, v, redraw){ nf().settings[k] = v; if (redraw) drawNewForm(); }
 function drawNewForm(){
   const back = `<div class="crumbs"><a href="#/configs" onclick="event.preventDefault();go('#/configs')">Configs</a><span class="sep">/</span><span>${CF.sub === "new-topic" ? "New review" : "New run file"}</span></div>`;
   let body;
@@ -1683,7 +1710,7 @@ function drawNewForm(){
     <div class="card"><div class="card-h"><div class="grow"><h2>How to run it</h2><div class="sub">The first run file of this topic. Add more later (other models or people mode) with New run file.</div></div></div><div class="card-b"><div class="form">
       ${peopleFields(o)}
       <label>Run file name</label><div><input style="width:200px" value="${esc(o.run_name)}" oninput="this.value=this.value.replace(/[^A-Za-z0-9_.-]/g,'_');setNf('run_name',this.value)"></div>
-    </div></div>
+    </div>${newSettings(o, false)}</div>
     <div class="card-f"><button class="btn primary lg" onclick="createConfig(this)">${ic("check","sm")} Create review</button><span id="nf-path" class="hint grow"></span><span id="nf-msg" class="msg"></span></div></div>`;
   } else {
     const o = CF.nr, topics = CF.L.topics.filter(t => !t.template);
@@ -1698,7 +1725,7 @@ function drawNewForm(){
         <div class="hint">Benchmark only: a sample that always keeps every known answer. Blank = all.</div></div>` : ""}
       <label>Name</label><div><input id="nr-name" style="width:100%;max-width:420px" value="${esc(o.named ? o.name : "")}" placeholder="${esc(nrName())}" oninput="this.value=this.value.replace(/[^A-Za-z0-9_.-]/g,'_');CF.nr.named=!!this.value;setNf('name',this.value)">
         <div class="hint">${bench ? "Benchmark runs are named <code>&lt;models&gt;_&lt;characteristic&gt;</code>." : "Leave blank for the suggested name."}</div></div>
-    </div></div>
+    </div>${newSettings(o, bench)}</div>
     <div class="card-f"><button class="btn primary lg" onclick="createConfig(this)" ${t ? "" : "disabled"}>${ic("check","sm")} Create run file</button><span id="nf-path" class="hint grow"></span><span id="nf-msg" class="msg"></span></div></div>`;
   }
   $("#v-configs").innerHTML = back + body;

@@ -2,7 +2,7 @@
 
   sragent run       --config C [--until STAGE] [--plan-only] [--fresh]
   sragent ui        [--config C] [--port 8765] (local web interface; lists, edits and opens every run file)
-  sragent pdfs      --config C [--list]       (process PDFs put in <run_dir>/fulltext/<rid>.pdf)
+  sragent pdfs      --config C                (the PDFs wanted, and the files added to <run_dir>/fulltext)
   sragent sync      --config C                (update outputs after human decisions)
   sragent status    --config C
   sragent rescreen  --config C          (after editing protocol.yaml; no LLM calls)
@@ -82,14 +82,20 @@ def cmd_ui(args):
 
 
 def cmd_pdfs(args):
-    from .stages.fulltext import fulltext_dir, write_needed_pdfs
+    """The PDFs that would help, and what became of the files added: read and screened by full-text screening."""
+    from .stages.fulltext import added_files, fulltext_dir, write_needed_pdfs
     ctx = _ctx(args)
-    if args.list:
-        p = write_needed_pdfs(ctx)
-        print(f"Put PDFs in {fulltext_dir(ctx)} named <rid>.pdf. Wanted files: {p}")
-        print(p.read_text())
-        return
-    _op(args, "retrieve.process_added_files", {}, ctx)
+    p = write_needed_pdfs(ctx)
+    print(f"Put PDFs in {fulltext_dir(ctx)} named <rid>.pdf. Wanted files: {p}")
+    print(p.read_text())
+    a = added_files(ctx)
+    if a["new"]:
+        print(f"{len(a['new'])} added files of forwarded studies, read and screened by "
+              f"`sragent run --config {args.config} --until eligibility`: {', '.join(a['new'])}")
+    for x in a["ignored"]:
+        print(f"ignored: {x['file']} ({x['why']})")
+    for x in a["wrong"]:
+        print(f"{'in use' if x['used'] else 'not used'}: {x['why']}")
 
 
 def cmd_sync(args):
@@ -127,6 +133,16 @@ def cmd_runs(args):
     widths = [max(len(r[i]) for r in rows + [head]) for i in range(len(head))]
     for r in [head] + rows:
         print("  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip())
+
+
+def cmd_settings(args):
+    """Every run-file setting (sragent/settings.py) as the README's tables; --readme rewrites them in place."""
+    from . import settings
+    if args.readme:
+        changed = settings.write_readme(Path(args.configs) / "README.md")
+        print(f"{Path(args.configs) / 'README.md'}: {'settings tables rewritten' if changed else 'already current'}")
+    else:
+        print(settings.markdown(), end="")
 
 
 def cmd_status(args):
@@ -281,6 +297,8 @@ def main(argv=None):
     p = sub.add_parser("status"); common(p); p.set_defaults(fn=cmd_status)
     p = sub.add_parser("runs", help="list every run file under configs/ with its status")
     p.add_argument("--configs", default="configs"); p.set_defaults(fn=cmd_runs)
+    p = sub.add_parser("settings", help="list every run-file setting (default, values, meaning); --readme rewrites configs/README.md")
+    p.add_argument("--configs", default="configs"); p.add_argument("--readme", action="store_true"); p.set_defaults(fn=cmd_settings)
     p = sub.add_parser("ui", help="open the local web interface (every run file under configs/ can be opened in it)")
     p.add_argument("--config", default=None, help="run file to open first (default: choose one on the Configs page)")
     p.add_argument("--configs", default=None, help="configs folder (default: the one --config is in, else ./configs)")
@@ -288,9 +306,8 @@ def main(argv=None):
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--no-browser", action="store_true")
     p.set_defaults(fn=cmd_ui)
-    p = sub.add_parser("pdfs", help="process full-text PDFs added to <run_dir>/fulltext (or --list the wanted ones)")
+    p = sub.add_parser("pdfs", help="list the PDFs wanted and the files added to <run_dir>/fulltext (read at full-text screening)")
     common(p)
-    p.add_argument("--list", action="store_true")
     p.set_defaults(fn=cmd_pdfs)
     p = sub.add_parser("sync", help="update extraction/RoB/synthesis after human decisions")
     common(p); p.set_defaults(fn=cmd_sync)

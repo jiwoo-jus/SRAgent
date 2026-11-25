@@ -29,21 +29,61 @@ Items keep their numbers; new items are `N1`-`N8`. The chunks below are in the o
 | Request | Progress and counts while a job runs | N2 |
 | Request | A 2-3 hour re-screen that saves nothing until the end | N1 |
 
-## Open decisions
+## Decisions
 
-1. The word `unlimited` for a stage with no limit (proposed; not yet confirmed).
-2. When to start chunk B. It changes the run-file format, so start when no job is running. Chunk A can
-   start now.
-3. Item 17 (blind verifier as the default): decided after check 29.
-4. Items 24 and 25: only if a benchmark shows they help.
+1. The word `unlimited` for a stage with no limit: confirmed 2026-11-18.
+2. When to start chunk B: done (chunk B is built).
+3. Item 17 (blind verifier as the default): decided 2026-11-18 after check 29 (results under chunk G):
+   `pipeline.verify_screening_blind` defaults to true. The aspirin review keeps the anchored reading it started with
+   (`verify_screening_blind: false` in its run file). Tests whose mock answers script the anchored prompt set it to
+   false.
+4. Items 24 and 25: only if a benchmark shows they help (confirmed 2026-11-18).
 
 ## The current run (`aspirin_placental_mechanisms`)
 
 Checked against the run's store on 2026-11-17.
 
 - 6,860 records screened at title/abstract: 825 forwarded. Of those, 635 screened on the full text (172 included,
-  463 excluded) and 190 still waiting for full-text screening, most of them brought back by the any-of group fix
-  (07, "A screening bug"; estimated at about $2.15, not run yet).
+  463 excluded); none waits for full-text screening. The other 190 have no usable full text: 171 not retrieved (PDF
+  requested) and 19 unreadable scans (checked 2026-11-18; the earlier note here counted them as waiting).
+- Full-text screening ran on 2026-11-18 ($0.84): 39 studies screened (19 scans read by text recognition, 17 added
+  PDFs, 3 replaced ones). Included 172 → 175: 6 new (five scans, and 7892894 on its right PDF), 3 out (42483284
+  excluded on E4; 35003098 and 42028059 undecided: screener and verifier disagree). 4 studies wait for a person
+  (also 8272297, 8628773). 42483284's E4 answer contradicts its own reason ("none is used, so the exclusion does not
+  apply") and the anchored verifier agreed: the pattern check 29 found.
+- What follows is out of date: 20 extractions (6 new studies, 14 read again on your PDFs), 14 risk-of-bias drafts, 3
+  of each retired, 6 synthesis statements. The update's estimate was $1.01. It left out the risk-of-bias verifier
+  ($0.045 a draft in this review), the screening verifier of a full-text decision made again, and a long paper's
+  parts. `engine._cost` now counts them as the run file asks (`verify_rob`, `verify_screening`, `context_chars`).
+  After the person's decisions (35003098 and 8272297 excluded; 42028059 and 8628773 included) the estimate was
+  $2.11 (range $1.27-3.38).
+- Update outputs ran on 2026-11-18 and cost $5.15, over the $2.11 estimate. Two causes, both now in the estimate:
+  taking a new study into the synthesis (`feedback._include_study`) sends every included study's extraction table
+  (438,000 tokens a call, priced at the model's long-context rate: $0.22 a call, $1.58 for 7 studies); and a newly
+  extracted study's risk of bias and its verifier appear only in the engine's next round. `estimate.sizes` now
+  prefers this review's own measured call sizes (input and output, from three calls of a kind), measures the
+  integrate prompt, and `estimate` uses a model's `long_context` price for a prompt over its threshold. Priced again,
+  the update that ran comes to $4.92 against $5.26 spent. After extraction, two studies were excluded on an
+  eligibility doubt the verifier agreed with (26551971 on I2, 8437779 on I6). Included: 175. 60 statements, 14
+  flagged by the self-check (Needs you).
+- 3618681: a decision made on a full text that is no longer used is set aside (`screening.retrieve_one`), so the
+  study waits for its PDF (`fulltext_unavailable`) instead of staying out of date.
+- The integrate prompt now sends, with a pooling plan, only the studies with rows in the same outcome groups as the
+  new study (`synthesis.related_studies`): 20,000-80,000 characters instead of 931,000 on the aspirin review.
+- Term checks (RxNorm/PubChem/ChEMBL/MONDO) are markers beside the value, no longer Needs-you flags; the 60 open
+  ones were closed (most were valid terms the lookup missed, such as "preterm birth").
+- The pooling plan is a setting (`cfg:meta_analysis`) the statements depend on. A change of the plan makes them out
+  of date "write the synthesis again" (the engine keeps them, it does not revise them one by one);
+  `synthesis.write` with `rewrite` writes every statement again from the current analysis. Found because the plan
+  gained `readout` on 2026-11-16 (blood levels apart from expression), and the statements, written before, still
+  reported the earlier groups: numbers off in most groups, statements for groups no longer pooled, none for new
+  ones (PlGF in pregnant women, 8 studies).
+- 2026-11-18: the placeholder statement was retired and the synthesis written again from the current analysis
+  (repair off for that run; estimate $3.56).
+- 4 PDFs in use looked like other papers (none of the four studies is included). 15636901 and 7892894 were
+  replaced with the right PDFs. 16305714 is right: its page range begins with the end of the article before it
+  (the check now reads the PDF's own title). The right PDF of 3618681 could not be found: the other paper is no
+  longer used.
 - Every full-text decision has had a second reading (635 verifier calls).
 - 172 included studies extracted and assessed for risk of bias; 56 synthesis statements.
 - The earlier notes here (the false out-of-date search, the forwarded count, not confirming risk-of-bias drafts
@@ -147,11 +187,49 @@ cap goes; no limits per role.
 | N11 | Read scanned PDFs with local text recognition | All 19 "unreadable file" studies in the current run are scans with no text layer (pdftotext gives 1-588 characters). `vision_pages` only adds to a PDF that already has text, and Azure isn't configured. Add a free fallback in `docparse.parse_file`: when pdftotext gives under 1,500 characters, render the pages (`pdftoppm -r 300`) and read them with `tesseract` (installed here). Tested on 1407882.pdf: 7 pages, 34,600 characters of clean text in 46 s. Parser shown as "pdftotext + OCR". Parse in parallel; 19 files take about 10 minutes. |
 | N12 | Stage pages: bulk selection and clearer labels (done 2026-11-10) | Checkboxes with select-all on rows whose operation takes a list of studies (Not obtainable, Restore, Confirm). Removed the "Decided by you" tab; a person's decision shows a "by you" badge. Full texts page: "no full text" / "unreadable file", and the By column says where the text came from ("your file", "agent: …", "abstract only"). Full-text screening page: those studies show "not screened: no full text". "Decide without" now shows only for a study a reviewer asked a PDF for; on a study with no full text it recorded nothing. Full-text screening's Verify button follows `pipeline.verify_screening`: with `full_text` it reads every full-text decision not yet read twice ("Verify unread (436)"), with a cost estimate from this review's own verifier calls. |
 
-**Status (checked in the code 2026-11-17):** N12 done. Open: N4 (`ui/steps.py:20` still counts every stored
-full text), N5 (no group names yet), N6 (`todos.py:136` still ignores `any_of`), N7 (`retrieve.process_added_files`
-still exists), N10 (Next step still says "Continue the review: extraction, risk of bias and synthesis" while 190
-studies wait for full-text screening), N11 (no text recognition step), 12 ("To-do list" still in 8 places). Not
-checked: 9-11.
+**Status (2026-11-18): done.**
+
+- 9: the Protocol page's approval row offers no Approve in agent-only mode ("used as drafted (agent-only)").
+- 10: the Inputs card names each input in words ("The eligibility criteria · read by 13 of this stage's outputs"),
+  settings one by one ("The setting fulltext unclear"); the node id stays as the tooltip.
+- 11: the Report row names the files written (report.md, report_evidence.html, report_parts/, manuscript.html when
+  present) and says "current" or "out of date" with the time it was written, instead of the node's version number.
+- 12: "To-do list" replaced by the page it means (Needs you, the Search page, the Synthesis page) in the interface,
+  the log messages, the run-file comments, the guide and the configs README.
+- N4: the Full texts row counts the studies passing title/abstract (`selection.forwarded`) and only their full
+  texts. Aspirin review: "825 forwarded studies · 635 with full text (437 from your PDFs) · 171 not retrieved · 19
+  unreadable".
+- N5: `protocol.groups` names an any_of group (`planning.group_names` keeps only labels in use). The planner drafts
+  the names. The Protocol card shows them and edits them (Edit criteria → Group names). Naming a group is a label:
+  the screening prompts do not read it, it makes nothing out of date (a protocol input is compared without
+  `groups`, `graph._protocol_content`) and an approval stays. The study page shows a group's members together under
+  "Group A · name (any one is enough): met via I4".
+- N6: the Needs-you suggestion uses `screening.rule_decision`; an alternative of a group met elsewhere neither fails
+  the study nor is listed as unclear.
+- N7: removed `retrieve.process_added_files`, `sync.process_pdfs`, its Needs-you answer and the `pdfs` job.
+  `fulltext.added_files` gives the notice (Overview row, Next step, Full texts page): new files of forwarded studies,
+  ignored files, and files that are another paper. Full-text screening (`screening.retrieve_all`) reads a new file
+  and a replaced one (`fulltext.is_new_file`, by content). A decision made on a text read again is made again
+  (`_text_changed`), and a person's decision is kept. Later stages follow as usual. The wrong-paper check
+  (`fulltext.title_on_page`, PDFs only) uses the share of the title's word triples on the first pages (below 0.25:
+  another paper). On the 610 user PDFs of the aspirin review the own title scored 1.0 (median); the six lowest
+  (0.00-0.11) were PDFs of other papers, or one whose first page starts in the middle of another article; a
+  translated title (0.29, in brackets) is now skipped. The run's estimate counts the added files. `sragent pdfs` now
+  lists instead of processing.
+- N10: the Next step names full-text screening when forwarded studies wait for it or files were added for them
+  ("Run full-text screening: 17 added full-text files are read and screened there.").
+- The wrong-paper check also reads the PDF's own title (`pdf.pdf_title`): a journal's page range can begin with the
+  end of the article before it (16305714: the title is on page 4 and in the PDF's information). A file in use that
+  fails the check is read again at the next full-text screening, so the other paper stops being used (3618681).
+- N11: `pdf.ocr_to_text` (pdftoppm at 300 dpi, tesseract) when a PDF's text layer is under 1,500 characters; the
+  result is kept in `.parsed/` next to the file. Parser "pdftotext + OCR". A file read as unreadable before is read
+  again once (`fulltext.ocr_untried`). 1407882.pdf: 34,368 characters in 51 s, title found.
+- Tests: six in `tests/test_offline.py` (the title check; added files read at full-text screening, a wrong PDF not
+  used and listed, files ignored; a scan read by text recognition; a group name is a label; the suggestion follows
+  the group rule; the Full texts row). The added-PDF tests now run full-text screening and the update engine. New
+  operation snapshot `eligibility.run@added_pdf`. Three snapshots changed as intended. `pdf_supplied_then_sync`: G04,
+  excluded at title/abstract, is no longer read, and the new study's extraction shows as to do. The two protocol
+  snapshots record `changed.groups`.
 
 **N7 in detail.** Today the button reads the new PDFs, screens those studies, and then runs the whole
 update (`sync.py:66`). That includes extraction and risk of bias for every included study, not only the
@@ -180,6 +258,33 @@ new ones. Texts the agent fetched itself aren't screened by it. Replacement:
 | 7 | A Settings form built from it, including concurrency and batch stages, with an Advanced section and locks on fixed settings; Edit as file stays |
 | 8 | The new-review form and the README use the same list |
 
+**Status (2026-11-25): done.**
+
+- 6: `sragent/settings.py` holds every run-file setting except the structured sections (`budget`, `models`,
+  `eval.models`, `include`): key, default, kind (bool, int, float, choice, multi, text, path), allowed values, a
+  label, a one-sentence meaning with optional detail, group, fixed or not, advanced or not, benchmark only, and the
+  value a new review of each people mode starts with. `config.DEFAULTS` is built from it; `load_config` checks every
+  value against its kind and choices and refuses unknown keys in every settings section (`settings.check`,
+  `settings.unknown`), which replaces the checks written one by one (verify_screening, reassess_excluded,
+  update_policy, batch_stages, skip_stages). `config_lock.LOCKED` takes the run-file settings marked fixed from it.
+  Seconds (`llm_defaults.timeout`, `local.*`) are numbers; `llm_defaults.api_env` may be null (keys from the
+  environment). Every run file in configs/ still loads.
+- 7: Settings → **Run settings**: each group's settings as fields (on/off, choices, boxes for lists, numbers, text),
+  the advanced ones folded, the meaning, key and default under each; a fixed setting shows "fixed after start" and is
+  locked once the review has started (recorded in `config_lock`); a setting written in an included file says so.
+  Save writes only the changed settings into the run file, each on its own line, keeping the file's comments
+  (`Library.set_key`); a locked or invalid one is refused (`/api/settings`). Concurrency, request settings and batch
+  stages are there. Edit as file stays.
+- 8: The New review and New run file forms show the main settings with the values suggested for the people mode
+  (human in the loop: confirm the search, wait for PDFs, `verify_screening: pending`, `verify_rob: flagged`); the run
+  file gets every value that differs from its default, with its label as a comment. This also fixed a benchmark run
+  file written with two `eval:` sections (the judge was lost). The run file's help in the editor lists the main
+  settings from the same list. configs/README.md: the key tables are one generated block (`sragent settings
+  --readme`); a test checks that it is current.
+- Tests: three in `tests/test_offline.py` (the list gives the defaults, checks, fixed settings and the README; a
+  setting written on its own line keeping the rest; the form saves, refuses a fixed setting after the start, and new
+  run files write only what differs). Two expected error messages changed (skip_stages, an unknown llm_defaults key).
+
 ## Chunk E · Remaining phase 5 (free to build; these prompts won't reuse cached answers)
 
 | # | Item |
@@ -203,9 +308,36 @@ new ones. Texts the agent fetched itself aren't screened by it. Replacement:
 |---|---|---|
 | 27 | First real run of structured outputs (your next Run) | Part of that run |
 | 28 | First real run of message batches | Cents, if you turn it on |
-| 29 | Blind vs anchored verifier on all benchmark records | About $1 with a low-cost model |
-| 30 | Add `contact_email` to the benchmark, to recover the 8 missing full texts | Free |
+| 29 | Blind vs anchored verifier on all benchmark records | Done 2026-11-18: $0.058 (see below) |
+| 30 | Add `contact_email` to the benchmark, to recover the 8 missing full texts | Not the cause (2026-11-18): see below |
 | 31 | Final end-to-end run after the changes; include a criteria edit partway through, a stop and a Resume, and an added PDF | About $1 with a low-cost model on the benchmark sample |
+
+**Check 29 (2026-11-18).** The two low-cost benchmark run files that differ only in `verify_screening_blind`
+(`configs/benchmark/emicizumab_pk/*_anchored_agentonly.yaml`, `*_blind_agentonly.yaml`) were run with
+every record (no `max_records`), `verify_screening: all` (every title/abstract exclusion and every full-text decision
+read twice), up to full-text screening, into `runs/benchmark/emicizumab_pk/check29_anchored` and `check29_blind`.
+Same screener answers (the blind run reused the cached calls). Cost $0.037 and $0.020.
+
+| | Anchored (sees the screener's answer) | Blind |
+|---|---|---|
+| Second readings | 36 (23 title/abstract, 13 full text) | 37 (23, 14) |
+| Disagreements | 0 | 7 |
+| Title/abstract: gold include the screener excluded (29171814) | agreed: stays excluded | caught: forwarded to the full text |
+| Title/abstract: false alarms (a correct exclusion forwarded) | 0 | 4 (recall-safe: costs a full-text reading each) |
+| Full text: screener errors | 3, none caught | 3; 2 caught (both "include" where gold excludes) |
+| Verifier cost per call | about 0.4 cent | about 0.6 cent |
+
+The anchored verifier agreed with every answer, the wrong ones too, so it adds cost without information. The blind
+one found the missed study and two of three full-text errors. With `fulltext_unclear: include`, a full-text
+disagreement still ends in include, so in agent-only mode those two catches did not change the result; with a
+person they would reach Needs you. The sample is small (15 gold includes, and 26-30 of about 40 forwarded records had
+no open-access full text: check 30). Decided: the blind reading is the default (`verify_screening_blind: true`).
+
+**Check 30 (2026-11-18).** `contact_email` is already in `api_env.yaml`, which the benchmark run files read, so the
+missing full texts have other causes. Of the 39 forwarded records of `check29_anchored`, 13 had a full text. Of the
+26 without one, 11 had no open-access copy at all. Most of the others had copies whose publisher refused a scripted
+download (HTTP 403). Seven met Europe PMC or NCBI errors (HTTP 500, connection failures). Only the last group can be
+recovered by code: a retry of a failed Europe PMC request.
 
 ## Chunk H · Rest of phase 6
 

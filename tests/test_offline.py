@@ -6,6 +6,7 @@ except for term validation / full-text lookups, which are disabled here.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -258,12 +259,16 @@ def test_todos_answers_and_user_files(tmp_path):
     assert all("1003" not in x["data"]["cites"] for x in st.by_type("synthesis", active_only=True))
     assert st.get("ext:1003")["status"] == "excluded"
     assert (ctx.run_dir / "human_decisions.jsonl").exists()
-    # user full text: <run_dir>/fulltext/<rid>.txt is picked up, re-screened and re-extracted
+    # user full text: <run_dir>/fulltext/<rid>.txt is read and the study screened on it again at full-text screening;
+    # what depends on the new text is out of date
+    from sragent.stages import screening
     fdir = fulltext.fulltext_dir(ctx)
     (fdir / "1002.txt").write_text("## Methods\n" + "Emicizumab population PK model in 60 children. " * 60)
-    assert fulltext.new_local_files(ctx) == ["1002"]
-    res = sync.process_pdfs(ctx)
-    assert res["processed"] == ["1002"] and st.get("ft:1002")["data"]["origin"].startswith("user file")
+    assert fulltext.new_local_files(ctx) == ["1002"] and fulltext.added_files(ctx)["new"] == ["1002"]
+    v = st.get("elig:1002")["version"] if st.get("elig:1002") else 0
+    screening.fulltext_review(ctx, st.get("protocol")["data"])
+    assert st.get("ft:1002")["data"]["origin"].startswith("user file")
+    assert st.get("elig:1002")["version"] > v and st.get("elig:1002")["data"]["source_kind"] == "fulltext"
     assert fulltext.new_local_files(ctx) == []
     # decided by content: a copy (new modification time) is not new; changed content is
     import os, time as _t
@@ -866,10 +871,15 @@ def test_a_persons_eligibility_decision_is_never_overwritten(tmp_path):
     set_fulltext_decision(st, "1003", decision="awaiting")
     assert todos.apply(ctx, {"todo_id": "elig:1003", "option": "include", "text": "PK data in table 2"})["ok"]
     assert SC(st, "1003")["human_decision"]["decision"] == "include"
-    # a new PDF for that study: read and re-extracted, the decision kept
+    # a new PDF for that study: read at full-text screening (not screened again) and re-extracted, the decision kept
     (fulltext.fulltext_dir(ctx) / "1003.txt").write_text("## Methods\n" + "Emicizumab prophylaxis, 30 patients, trough 40 ug/mL. " * 60)
-    r = sync.process_pdfs(ctx)
-    assert "1003" in r["processed"] and "1003" not in r["rescreened"] and "1003" in r["reextracted"]
+    ev = st.get("elig:1003")["version"]
+    screening.fulltext_review(ctx, st.get("protocol")["data"])
+    assert st.get("ft:1003")["data"]["origin"].startswith("user file") and not fulltext.new_local_files(ctx)
+    assert st.get("elig:1003")["data"].get("human_decision") and st.get("elig:1003")["version"] == ev
+    xv = st.get("ext:1003")["version"]
+    sync.sync_dependents(ctx)
+    assert st.get("ext:1003")["version"] > xv
     assert SC(st, "1003")["human_decision"]["decision"] == "include" and "1003" in st.included_ids()
     # the next run's full-text review, the rules and a protocol re-application leave it alone
     assert not screening.needs_fulltext_review(st, "1003")
@@ -888,10 +898,11 @@ def test_a_persons_eligibility_decision_is_never_overwritten(tmp_path):
 
 
 def test_an_added_pdf_follows_the_update_policy(tmp_path):
-    """'Process added PDFs' re-extracts, but the risk of bias and the synthesis that depend on the new values are
-    brought up to date by the update engine under update_policy: with `propose` nothing is rewritten without approval."""
+    """An added PDF is read and screened at full-text screening; the extraction, the risk of bias and the synthesis
+    that depend on the new text are brought up to date by the update engine under update_policy: with `propose`
+    nothing is rewritten without approval."""
     from sragent import pipeline, sync
-    from sragent.stages import fulltext
+    from sragent.stages import fulltext, screening
     ctx = make_ctx(tmp_path, extra_cfg={"update_policy": {"rob": "propose", "synthesis": "propose"}})
     pipeline.run(ctx)
     st = ctx.store
@@ -908,8 +919,10 @@ def test_an_added_pdf_follows_the_update_policy(tmp_path):
     ctx.hub.cache_read = False
     ctx.hub._clients.clear()
     (fulltext.fulltext_dir(ctx) / "1001.txt").write_text("## Methods\n" + "Emicizumab prophylaxis, 40 patients, trough 45 ug/mL. " * 60)
-    r = sync.process_pdfs(ctx)
-    assert "1001" in r["reextracted"] and "40 participants" in str(st.get("ext:1001")["data"]["fields"])
+    screening.fulltext_review(ctx, st.get("protocol")["data"])
+    assert "1001" in st.included_ids()
+    sync.sync_dependents(ctx)
+    assert "40 participants" in str(st.get("ext:1001")["data"]["fields"])
     assert st.get("rob:1001")["version"] == rob_v                                  # proposed, not applied
     assert {n["id"]: (n["version"], n["data"]) for n in st.by_type("synthesis", active_only=True)} == syn
 
@@ -1398,7 +1411,7 @@ def test_stages_can_be_skipped_and_the_registry_drives_the_run(tmp_path):
     assert st.by_type("extraction") and not st.by_type("rob") and st.by_type("synthesis", active_only=True)
     assert "stage rob skipped" in (ctx.run_dir / "run.log").read_text()
     import pytest
-    with pytest.raises(ValueError, match="cannot be skipped"):
+    with pytest.raises(ValueError, match="skip_stages: screen is not allowed"):
         load_config(None, {"pipeline": {"skip_stages": ["screen"]}})
     with pytest.raises(ValueError, match="update_policy"):
         load_config(None, {"update_policy": {"synthesis": "ask"}})
@@ -1696,7 +1709,7 @@ def test_reincluded_study_restores_the_statements_that_cited_it(tmp_path):
         u = messages[-1]["content"]
         if "Update the narrative synthesis" in u:
             seen["prompt"] = u
-            stmts = json.loads(u.split("CURRENT STATEMENTS:", 1)[1].split("ALL INCLUDED STUDIES", 1)[0])
+            stmts = json.loads(u.split("CURRENT STATEMENTS:", 1)[1].split("OTHER INCLUDED STUDIES", 1)[0])
             for x in stmts:
                 if x["id"] == "S1" and "1001" not in x["cites"]:
                     x["cites"].append("1001")
@@ -2071,7 +2084,8 @@ def test_screening_decisions_get_a_second_reading(tmp_path):
     person with both readings; the agent-only policy applies instead when nobody is in the loop."""
     from sragent import pipeline, todos
     from sragent.studies import status_of
-    ctx = make_ctx(tmp_path, extra_cfg={"pipeline": {"fulltext": False, "validate_terms": False, "citation_chasing": False, "verify_screening": "all"}})
+    anchored = {"verify_screening_blind": False}         # the mock's scripted second readings answer the anchored prompt
+    ctx = make_ctx(tmp_path, extra_cfg={"pipeline": {"fulltext": False, "validate_terms": False, "citation_chasing": False, "verify_screening": "all", **anchored}})
     pipeline.run(ctx)
     st = ctx.store
     d1 = SC(st, "1001")
@@ -2090,7 +2104,7 @@ def test_screening_decisions_get_a_second_reading(tmp_path):
     assert sum(r["tag"].startswith("screen_verify_") for r in rows) >= 4
     (tmp_path / "ao").mkdir()
     ctx2 = make_ctx(tmp_path / "ao", extra_cfg={"pipeline": {"fulltext": False, "validate_terms": False, "citation_chasing": False,
-                                                              "verify_screening": "full_text", "human_mode": "agent_only", "fulltext_unclear": "include"}})
+                                                              "verify_screening": "full_text", "human_mode": "agent_only", "fulltext_unclear": "include", **anchored}})
     pipeline.run(ctx2)
     e2 = SC(ctx2.store, "1002")
     assert e2["decision"] == "include" and e2["screen_verify"]["outcome"] == "include_by_policy_disagreement" and e2["unclear_by_rule"] == "include"
@@ -2103,7 +2117,7 @@ def test_second_reading_of_decisions_already_made(tmp_path):
     a person decided are skipped, and nothing is read twice."""
     from sragent import pipeline
     from sragent.stages.screening import verify_existing
-    ctx = make_ctx(tmp_path)
+    ctx = make_ctx(tmp_path, extra_cfg={"pipeline": {"verify_screening_blind": False}})   # the mock's scripted readings are anchored
     pipeline.run(ctx)                                   # verify_screening off: no second readings yet
     st = ctx.store
     assert not any(n["data"].get("screen_verify") for n in st.by_type("screen"))
@@ -2435,6 +2449,92 @@ def test_a_review_stopped_by_a_stage_limit_continues_when_it_is_raised(tmp_path)
     assert again.store.get("report") and len(again.store.by_type("screen")) == 4
 
 
+def test_one_list_of_settings_gives_defaults_checks_the_lock_and_the_readme():
+    """settings.SETTINGS: the defaults, the checks on load, the fixed settings and the README tables come from it."""
+    import pytest
+    from sragent import config_lock, settings
+    from sragent.config import DEFAULTS
+    for s in settings.SETTINGS:
+        assert settings.get(DEFAULTS, s.key) == s.default and settings.problem(s, s.default) is None, s.key
+        assert s.group in dict(settings.GROUPS) and s.kind in settings.KINDS and s.help
+        assert all(settings.problem(s, v) is None for v in s.suggest.values()), s.key
+    assert set(settings.FIXED) == {"pipeline.human_mode", "pipeline.fulltext_unclear", "pipeline.max_records",
+                                   "pipeline.screen_sample_seed"} and set(settings.FIXED) <= set(config_lock.LOCKED)
+    for bad, msg in [({"pipeline": {"verify_rob": "always"}}, "pipeline.verify_rob: 'always'; use one of off, flagged"),
+                     ({"pipeline": {"wait_for_pdfs": "yes"}}, "pipeline.wait_for_pdfs: 'yes'; use true or false"),
+                     ({"pipeline": {"fulltext_screen_chars": -1}}, "use a whole number"),
+                     ({"pipeline": {"batch_stages": ["rob"]}}, "batch_stages: rob is not allowed"),
+                     ({"feedback": {"auto_apply": True}}, "unknown settings: feedback.auto_apply")]:
+        with pytest.raises(ValueError, match=re.escape(msg)):
+            load_config(None, {"budget": None, **bad})
+    assert load_config(None, {"pipeline": {"max_records": None}, "local": {"wait_timeout": 0.5}})
+    assert settings.readme_current(ROOT / "configs" / "README.md"), "run `sragent settings --readme`"
+
+
+def test_a_setting_is_written_on_its_own_line_keeping_the_rest():
+    import yaml
+    from sragent.ui.configs import Library
+    text = ("include:\n  - topic.yaml\npipeline:\n  human_mode: agent_only   # who decides\n  # a note\n"
+            "  skip_stages:\n    - rob\n  wait_for_pdfs: false # gate\n\nupdate_policy: {synthesis: propose}   # pol\n")
+    out = text
+    for k, v in [("pipeline.wait_for_pdfs", True), ("pipeline.skip_stages", ["snowball"]), ("pipeline.verify_rob", "flagged"),
+                 ("update_policy.rob", "manual"), ("feedback.auto_accept", True), ("contact_email", "a@b.org")]:
+        out = Library.set_key(out, k, v)
+    d = yaml.safe_load(out)
+    assert d["pipeline"] == {"human_mode": "agent_only", "skip_stages": ["snowball"], "wait_for_pdfs": True,
+                             "verify_rob": "flagged"}
+    assert d["update_policy"] == {"synthesis": "propose", "rob": "manual"} and d["feedback"] == {"auto_accept": True}
+    assert "human_mode: agent_only   # who decides\n  # a note\n  skip_stages: [snowball]\n  wait_for_pdfs: true   # gate\n" in out
+    assert "update_policy: {synthesis: propose, rob: manual}   # pol" in out and d["contact_email"] == "a@b.org"
+
+
+def test_the_settings_form_saves_to_the_run_file_and_locks_fixed_settings(tmp_path):
+    """Run settings on the Settings page: every setting with its value and source; a change is written into the run
+    file; a fixed setting is refused once the review has started; a new run file writes only what differs."""
+    import yaml
+    from sragent import pipeline, settings
+    from sragent.ui.configs import Library
+    from sragent.ui.server import App
+    ctx = make_ctx(tmp_path)
+    pipeline.run(ctx, until="screen")
+    run = tmp_path / "configs" / "review" / "t" / "run.yaml"
+    run.parent.mkdir(parents=True)
+    (tmp_path / "configs" / "models.yaml").write_text((ROOT / "configs/models.yaml").read_text())
+    cfg = {k: v for k, v in ctx.cfg.items() if not k.startswith("_") and k != "topic"}
+    cfg.update({"models_file": "../../models.yaml", "topic": ctx.cfg["topic"]})
+    del cfg["pipeline"]["confirm_search"]                       # left to its default
+    run.write_text(yaml.safe_dump(cfg))
+    app, lib = App(str(run)), Library(tmp_path / "configs")
+    v = {it["key"]: it for it in app.settings_view()["items"]}
+    assert set(v) == {s.key for s in settings.SETTINGS if not s.benchmark}           # not a benchmark topic
+    assert v["pipeline.confirm_search"]["source"] == "default" and v["pipeline.verify_rob"]["source"] == "run file"
+    assert v["pipeline.human_mode"]["locked"] and not v["pipeline.verify_rob"]["locked"]   # the review has started
+    r = app.save_settings({"pipeline.verify_rob": "flagged", "pipeline.fulltext_screen_chars": "20000",
+                           "pipeline.batch_stages": ["eligibility"], "pipeline.confirm_search": True}, lib)
+    assert r["ok"] and len(r["saved"]) == 4, r
+    p = yaml.safe_load(run.read_text())["pipeline"]
+    assert p["verify_rob"] == "flagged" and p["fulltext_screen_chars"] == 20000 and p["batch_stages"] == ["eligibility"]
+    assert p["confirm_search"] is True
+    assert app.save_settings({"pipeline.verify_rob": "flagged"}, lib)["message"] == "Nothing changed"
+    r = app.save_settings({"pipeline.human_mode": "agent_only"}, lib)
+    assert not r["ok"] and "fixed since the review started" in r["message"]
+    assert not app.save_settings({"pipeline.verify_rob": "always"}, lib)["ok"]
+    assert not app.save_settings({"run_dir": "elsewhere"}, lib)["ok"]                # only in the file
+    # a new run file: the values suggested for the people mode and the form's own, nothing else
+    lib2 = Library(ROOT / "configs")
+    text = lib2.run_text("review", tmp_path / "configs" / "review" / "t", {"agent_model": "claude-haiku-5-5",
+                         "settings": {"pipeline.verify_rob": "off", "update_policy.synthesis": "propose"}})
+    d = yaml.safe_load(text)
+    assert d["pipeline"] == {"human_mode": "human_in_the_loop", "confirm_search": True, "wait_for_pdfs": True,
+                             "verify_screening": "pending"} and d["update_policy"] == {"synthesis": "propose"}
+    text = lib2.run_text("benchmark", ROOT / "configs" / "benchmark" / "emicizumab_pk", {
+        "agent_model": "claude-haiku-5-5", "judge_model": "claude-haiku-5-5", "human_mode": "agent_only",
+        "max_records": 30, "settings": {"eval.budget_usd": "3"}})
+    d = yaml.safe_load(text)
+    assert text.count("\neval:") == 1 and d["eval"]["budget_usd"] == 3.0 and d["eval"]["models"]["judge"]
+    assert d["pipeline"] == {"human_mode": "agent_only", "fulltext_unclear": "include", "max_records": 30}
+
+
 def test_the_interface_shows_saves_and_estimates_the_budget(tmp_path):
     import yaml
     from sragent import pipeline
@@ -2715,6 +2815,14 @@ def test_figure_only_rows_get_estimates_marked_as_such(tmp_path, monkeypatch):
     assert "estimated" not in r2 and "estimated" not in r3 and r3["mean"] == 52
     line = next(x for x in csv.DictReader(open(ops.run(ctx, "extract.export_rows", {})["path"])) if x["study_id"] == rid)
     assert line["estimated_from_figure"] == "mean sd unit" and line["figure"] == "3"
+    # a re-extraction (a new full text, say) replaces the rows: the readings cannot follow, so they are counted as
+    # dropped and the study is named among the figures to read again, also after a further re-extraction
+    from sragent.stages.extraction import extract_one
+    assert figures.pending(ctx, [rid])["read_before"] == []
+    for _ in range(2):
+        extract_one(ctx, rid)
+        assert st.get(f"ext:{rid}")["data"]["figure_readings_dropped"] == 1
+        assert figures.pending(ctx, [rid])["read_before"] == [rid]
 
 
 def test_pooling_is_computed_by_code_from_the_rows(tmp_path, monkeypatch):
@@ -2831,8 +2939,14 @@ def test_an_estimate_counts_what_a_verifier_and_a_repair_read(tmp_path):
     pipeline.run(ctx, until="extract")
     for n in ctx.store.by_type("fulltext"):
         n["data"]["chars"] = 70000
+    usage = ctx.run_dir / "usage.jsonl"
+    rows = usage.read_text()
+    usage.write_text("")                       # no calls of its own yet: the sizes come from its papers
     m = sizes(ctx)
     assert m["rob"] == m["extract"] == int(60000 / 2.2) + 1500 and m["rob_verify"] > m["rob"] > DEFAULTS["rob"][0]
+    usage.write_text(rows)                     # its own calls, where it has made a few, come first
+    assert sizes(ctx)["extract"] == int(sum(json.loads(l)["prompt_tokens"] for l in rows.splitlines() if json.loads(l)["tag"] == "extract")
+                                        / sum(1 for l in rows.splitlines() if json.loads(l)["tag"] == "extract"))
     assert m["screen_full_text"] == int(15000 / 2.2) + 1500 and m["synthesis_repair"] > 1000
     price = {"input_per_m": 2.0, "output_per_m": 10.0}
     plain = estimate({"rob_verify": 100}, "m", price, "low")
@@ -2864,7 +2978,7 @@ def test_the_stage_pages_offer_figure_reading_and_show_the_pooled_results(tmp_pa
         st.write(f"elig:{rid}", "eligibility", {"stage": "full_text", "decision": "include"}, depends_on=[f"screen:{rid}"])
         if rs is not None:
             st.write(f"ext:{rid}", "extraction", {"fields": {"outcome_data": {"value": "x", "rows": rs}}}, depends_on=[f"elig:{rid}"])
-    assert figures.pending(ctx) == {"rows": 0, "figures": 0, "studies": 0, "no_pdf": ["1001"]}
+    assert figures.pending(ctx) == {"rows": 0, "figures": 0, "studies": 0, "no_pdf": ["1001"], "read_before": []}
     ex = stage_page(ctx, "extract")
     acts = {r["rid"]: [(a["op"], a["args"]) for a in r["actions"]] for r in ex["items"]}
     assert acts["1003"] == [("extract.studies", {"rids": ["1003"]})] and acts["1001"][0][0] == "extract.recompute"
@@ -3151,6 +3265,10 @@ def test_what_was_measured_and_where_are_separate_analyses(tmp_path):
     assert "1 of 3 cell studies used the human concentration" in Path(html["path"]).read_text()
     vague = {**plan, "sections": [{"title": "S", "content": [{"p": "{{pool:Factor|ratio of means}}"}]}]}
     assert any("names 2 pooled groups" in e for e in reportplan.check(ctx, vague))
+    few = {**plan, "sections": [{"title": "S", "content": [{"p": "{{pool:Factor · cells · release / circulating level|ratio of means}}"}]}]}
+    assert any("not pooled, 1 study with numbers and pooling needs 2" in e for e in reportplan.check(ctx, few))
+    none = {**plan, "sections": [{"title": "S", "content": [{"p": "{{pool:Other|ratio of means}}"}]}]}
+    assert any("no group 'Other|ratio of means' in the rows" in e for e in reportplan.check(ctx, none))
 
 
 def test_tissue_from_a_treated_woman_is_not_an_in_vitro_exposure(tmp_path):
@@ -3243,3 +3361,193 @@ def test_a_pathway_figure_shows_the_chain_and_what_kind_of_change_each_step_show
                                                                       "edges": [{"from": "a", "to": "ghost"}]}}]}]}
     errs = reportplan.check(ctx, bad)
     assert any("ghost" in e for e in errs) and any("Nope" in e for e in errs)
+
+
+def test_title_on_the_first_page():
+    """A PDF whose first pages do not carry the record's title is another paper; a translated title (in brackets) or
+    a short one cannot be told."""
+    from sragent.stages.fulltext import title_on_page, wrong_paper
+    own = "## Page 1\nEmicizumab case series of\njoint bleeds\n\nBy A. Author\nAbstract ..."
+    assert title_on_page("Emicizumab case series of joint bleeds", own) == 1.0
+    assert wrong_paper({"title": "Emicizumab case series of joint bleeds"}, "## Page 1\nFactor VIII gene therapy outcomes in 134 men")
+    assert title_on_page("[Favorable outcome of a subdural hematoma diagnosed in utero].", "Évolution favorable d'un hématome") is None
+    assert title_on_page("Letter.", "anything") is None
+
+
+def test_added_files_are_read_at_full_text_screening_and_a_wrong_pdf_is_not_used(tmp_path, monkeypatch):
+    """Files added to the full-text folder: a forwarded study's file is read and screened at full-text screening; a
+    PDF that is another paper is not used (and not read again); files no forwarded study uses are listed as ignored."""
+    from sragent import docparse, pipeline, state, todos
+    from sragent.stages import fulltext, screening
+    ctx = make_ctx(tmp_path, fulltexts=("1001", "1002"))
+    pipeline.run(ctx)
+    st = ctx.store
+    state.approve(st)
+    assert SC(st, "1003")["decision"] == "fulltext_unavailable"
+    fdir = fulltext.fulltext_dir(ctx)
+    other = "## Page 1\nFactor VIII gene therapy outcomes\n" + "Valoctocogene roxaparvovec in 134 men. " * 60
+    own = "## Page 1\nEmicizumab case series of joint bleeds\n" + "Emicizumab prophylaxis in 30 patients, trough 40 ug/mL. " * 60
+    text = {"now": other}
+    monkeypatch.setattr(docparse, "parse_file", lambda path, *a, **k: (text["now"], "pdftotext"))
+    (fdir / "1003.pdf").write_bytes(b"%PDF-1.4 another paper")
+    (fdir / "999.pdf").write_bytes(b"%PDF-1.4 a name no study has")
+    (fdir / "1004.txt").write_text("## Methods\n" + "Gene therapy. " * 200)
+    a = fulltext.added_files(ctx)
+    assert a["new"] == ["1003"] and {x["file"]: x["why"] for x in a["ignored"]} == {
+        "999.pdf": "no study in this review has that name", "1004.txt": "the study was excluded at title/abstract"}
+    assert todos.next_action(ctx, todos.build(ctx), False, len(a["new"]))["text"] == \
+        "Run full-text screening: 1 added full-text file is read and screened there."
+    screening.fulltext_review(ctx, st.get("protocol")["data"])
+    ft = st.get("ft:1003")["data"]
+    assert ft["kind"] != "fulltext" and ft["file_mismatch"]["file"] == "1003.pdf" and SC(st, "1003")["decision"] == "fulltext_unavailable"
+    need = next(x for x in fulltext.needed_pdfs(ctx) if x["rid"] == "1003")
+    assert "doesn't look like this study" in need["why"] and not need["present"]
+    a = fulltext.added_files(ctx)
+    assert a["new"] == [] and a["wrong"] == [{"rid": "1003", "file": "1003.pdf", "why": ft["file_mismatch"]["why"], "used": False}]
+    assert not fulltext.is_new_file(ctx, "1003")                     # read once: the next run does not read it again
+    # a decision made on that file before the check existed is set aside: the study waits for its full text
+    set_fulltext_decision(st, "1003", decision="exclude", because=["I3"], source_kind="fulltext")
+    screening.retrieve_one(ctx, "1003")
+    assert st.get("elig:1003")["status"] == "retired" and SC(st, "1003")["decision"] == "fulltext_unavailable"
+    # the right paper under the same name: new content, read and screened on it
+    text["now"] = own
+    (fdir / "1003.pdf").write_bytes(b"%PDF-1.4 the right paper")
+    assert fulltext.added_files(ctx)["new"] == ["1003"]
+    screening.fulltext_review(ctx, st.get("protocol")["data"])
+    assert st.get("ft:1003")["data"]["kind"] == "fulltext" and not st.get("ft:1003")["data"]["file_mismatch"]
+    assert SC(st, "1003")["stage"] == "full_text" and SC(st, "1003")["source_kind"] == "fulltext"
+
+
+def test_a_scanned_pdf_is_read_by_text_recognition(tmp_path, monkeypatch):
+    """A PDF with almost no text layer is read by local text recognition; a file read as unreadable before that is
+    read again once (pdf.ocr_available)."""
+    from sragent import docparse, pdf
+    from sragent.stages import fulltext
+    p = tmp_path / "1.pdf"
+    p.write_bytes(b"%PDF-1.4 scan")
+    monkeypatch.setattr(pdf, "pdf_to_text", lambda path: "## Page 1\nx")
+    monkeypatch.setattr(pdf, "ocr_available", lambda: True)
+    monkeypatch.setattr(pdf, "ocr_to_text", lambda path: "## Page 1\n" + "Recognised text. " * 200)
+    text, parser = docparse.parse_file(p, {"pipeline": {"pdf_parser": "pdftotext"}}, {}, log=lambda *a: None)
+    assert parser == "pdftotext + OCR" and len(text) > 1500
+    assert fulltext.ocr_untried({"parse_failed": True, "local_file": "1.pdf", "parser": "pdftotext"})
+    assert not fulltext.ocr_untried({"parse_failed": True, "local_file": "1.pdf", "parser": "pdftotext + OCR"})
+    monkeypatch.setattr(pdf, "ocr_available", lambda: False)
+    assert not fulltext.ocr_untried({"parse_failed": True, "local_file": "1.pdf", "parser": "pdftotext"})
+
+
+def test_a_group_name_is_a_label(tmp_path):
+    """Naming an any_of group changes no decision, makes nothing out of date, keeps the approval and is not in the
+    screening prompt; the study page shows the group with where it stands."""
+    from sragent import graph, pipeline, state, studies
+    from sragent.stages import planning
+    ctx = make_ctx(tmp_path)
+    pipeline.run(ctx)
+    st = ctx.store
+    planning.edit_criteria(ctx, [{"id": "I2", "any_of": "A"}, {"id": "I3", "any_of": "A"}])
+    state.approve(st)
+    def now():
+        return ({k: sorted(r["dep"] for r in v) for k, v in graph.stale(st).items()},
+                {n["id"]: n["version"] for n in st.by_type("eligibility") + st.by_type("screen")})
+    before = now()
+    r = planning.edit_criteria(ctx, [], groups={"A": "human PK data", "Z": "a label no criterion uses"})
+    p = st.get("protocol")["data"]
+    assert r["applied"] and p["groups"] == {"A": "human PK data"} and r["changed"]["groups"]
+    assert state.approval(st) is not None
+    assert now() == before
+    assert "human PK data" not in planning.criteria_text(p, "full_text")
+    g = studies.study_detail(ctx, "1001")["screening"]["groups"]
+    assert g == [{"id": "A", "name": "human PK data", "members": ["I2", "I3"], "via": ["I2", "I3"], "status": "met"}]
+
+
+def test_the_needs_you_suggestion_follows_the_group_rule(tmp_path):
+    """An undecided study whose group is met through one alternative is not suggested for exclusion on another."""
+    from sragent import pipeline, todos
+    from sragent.stages import planning
+    ctx = make_ctx(tmp_path)
+    pipeline.run(ctx)
+    st = ctx.store
+    planning.edit_criteria(ctx, [{"id": "I2", "any_of": "A"}, {"id": "I3", "any_of": "A"}])
+    crit = [{"id": "I1", "assessment": "unclear"}, {"id": "I2", "assessment": "not_met"}, {"id": "I3", "assessment": "met"}]
+    set_fulltext_decision(st, "1003", decision="awaiting", criteria=crit, llm_decision="uncertain")
+    t = next(x for x in todos.build(ctx) if x["id"] == "elig:1003")
+    assert t["suggest"]["option"] != "exclude" and "I2" not in t["why"] and "I1" in t["why"]
+    crit[2]["assessment"] = "not_met"                      # now no alternative is met: the group fails
+    set_fulltext_decision(st, "1003", decision="awaiting", criteria=crit)
+    t = next(x for x in todos.build(ctx) if x["id"] == "elig:1003")
+    assert t["suggest"]["option"] == "exclude" and t["suggest"]["criterion"] == "I2"
+
+
+def test_the_full_texts_row_counts_forwarded_studies(tmp_path):
+    """A full text kept for a study excluded at title/abstract is not counted on the Full texts row."""
+    from sragent import pipeline, todos
+    from sragent.stages import fulltext
+    from sragent.ui.steps import steps
+    ctx = make_ctx(tmp_path, fulltexts=("1001", "1002", "1003", "1004"))
+    pipeline.run(ctx)
+    fulltext.fetch_one(ctx, "1004")                     # e.g. read before a criteria change excluded it
+    row = next(s for s in steps(ctx, todos.build(ctx)) if s["key"] == "retrieve")
+    assert row["summary"].startswith("3 forwarded studies · 3 with full text (3 from your PDFs)")
+
+
+def test_a_pdf_whose_own_title_matches_is_not_another_paper(tmp_path, monkeypatch):
+    """A journal's page range can begin with the end of the article before it: the PDF's own title then decides."""
+    from sragent import pdf
+    from sragent.stages.fulltext import wrong_paper
+    rec = {"title": "Emicizumab case series of joint bleeds"}
+    text = "## Page 1\nFactor VIII gene therapy outcomes in 134 men, the end of another article"
+    p = tmp_path / "1003.pdf"
+    p.write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(pdf, "pdf_title", lambda path: "Emicizumab case series of joint bleeds")
+    assert not wrong_paper(rec, text, p)
+    monkeypatch.setattr(pdf, "pdf_title", lambda path: "Factor VIII gene therapy outcomes")
+    assert wrong_paper(rec, text, p)
+
+
+def test_the_update_estimate_counts_the_second_readings(tmp_path):
+    """The update's cost counts the risk-of-bias verifier (verify_rob: flagged) and the screening verifier of a
+    full-text decision made again, as the run makes them."""
+    from sragent import engine
+    ctx = make_ctx(tmp_path, extra_cfg={"pipeline": {"verify_rob": "flagged", "verify_screening": "full_text"}})
+    items = [{"action": "recompute", "type": "rob", "rid": "1001"},
+             {"action": "recompute", "type": "eligibility", "rid": "1002", "stage": "full_text"}]
+    stages = {r["stage"]: r["calls"] for r in engine._cost(ctx, items)["rows"]}
+    assert stages["rob"] == 1 and stages["rob_verify"] == 1 and stages["screen_full_text"] == 1 and stages["screen_verify"] == 1
+
+
+def test_a_changed_pooling_plan_marks_the_synthesis_for_writing_again(tmp_path):
+    """The statements depend on the pooling plan (cfg:meta_analysis): a change of the plan makes them out of date, to
+    be written again (not revised one by one)."""
+    from sragent import engine, graph, pipeline
+    ctx = make_ctx(tmp_path)
+    pipeline.run(ctx)
+    st = ctx.store
+    assert all("cfg:meta_analysis" in n["depends_on"] for n in st.by_type("synthesis", active_only=True))
+    ctx.cfg["topic"]["meta_analysis"] = {"field": "outcome_data", "group_by": ["outcome_family"]}
+    graph.sync_settings(st, ctx.cfg)
+    items = [i for i in engine.plan(ctx)["items"] if i["type"] == "synthesis"]
+    assert items and all(i["action"] == "kept" and i["manual"] and "write the synthesis again" in " ".join(i["why"]) for i in items)
+
+
+def test_a_declined_summary_keeps_the_groups_written(tmp_path, monkeypatch):
+    """When the model declines the summary of the groups not pooled, the statements of the pooled groups are still
+    kept, and the missing part is named in the log."""
+    from sragent.llm import Refused
+    from sragent.stages import synthesis
+    ctx = make_ctx(tmp_path)
+    g = {"group": {"outcome_family": "migration", "model_tier": "cell line"}, "measure": "ratio of means", "pooled": {"k": 1}, "studies": [{"rid": "1001"}]}
+    monkeypatch.setattr("sragent.meta.analyse", lambda c: {"groups": [g], "not_used": {}})
+    monkeypatch.setattr(synthesis, "group_basis", lambda c, p, gg: ("POOLED", "studies", "rob"))
+    monkeypatch.setattr(synthesis, "unpooled_basis", lambda c, p, r: ("groups", "", "pooled"))
+    calls = {"n": 0}
+
+    def chat(self, msgs, tag=None, **k):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise Refused("declined", 0, 0)
+        return {"statements": [{"text": "a pooled statement", "cites": ["1001"]}]}
+    monkeypatch.setattr(type(ctx.writer), "chat", chat)
+    lines = []
+    monkeypatch.setattr(ctx, "log", lambda m: lines.append(m))
+    out = synthesis._grouped(ctx, {"field": "outcome_data"})
+    assert [s["text"] for s in out] == ["a pooled statement"] and any("the groups not pooled" in l for l in lines)

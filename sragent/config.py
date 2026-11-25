@@ -24,109 +24,19 @@ from typing import Any
 
 import yaml
 
-from . import stagespec   # the one list of stages
+from . import settings, stagespec   # the one list of settings, the one list of stages
 
-DEFAULTS: dict[str, Any] = {
-    "run_dir": None,              # None: runs/<the run file's path under configs/, without .yaml>
-    "cache_dir": ".cache",
-    # Cost limits of this run folder in USD (required; budget_limits): `total_usd`, one hard ceiling, and a limit for
-    # every stage that calls a model (MODEL_STAGES), a number or `unlimited`. A call runs only when both have room.
-    "budget": None,
-    "contact_email": "",          # sent to NCBI, Unpaywall and OpenAlex (Unpaywall requires it)
-    "ncbi_api_key": "",           # optional, raises E-utilities rate limit
-    "models_file": "configs/models.yaml",   # model catalog: provider and price per model name (project root)
-    "llm_defaults": {             # request settings every model uses; a model cell can override any of them
-        "api_env": "api_env.yaml",
-        "temperature": 0.0,
-        "max_tokens": 8192,
-        "timeout": 600,
-        "max_retries": 4,
-        "json_mode": True,        # use response_format=json_object when available
-        "concurrency": 4,
-    },
-    # The model of each stage and role (04 §6): models.<stage>.<role>, else models.default.<role>. Roles: writer
-    # (produces the stage's output) and verifier (the second reading; unset = models.default.writer). A cell is a model
-    # name or {model, reasoning_effort, provider, pricing, base_url, extra_body, and any llm_defaults key}; provider and price come
-    # from the model catalog when not written. Stages: protocol search screen eligibility snowball extract rob synthesis,
-    # and feedback (your feedback and the revisions it starts). A stage's cells are fixed once it has started.
-    "models": {"default": {"writer": "gpt-6.1-sol"}},
-    "local": {
-        "endpoints_file": "local_endpoints.yaml",   # live vLLM endpoint list (project root)
-        "poll_interval": 2,
-        "retry_interval": 5,
-        "probe_timeout": 5,
-        "wait_timeout": None,   # wait for updated/recovered endpoints until cancelled
-    },
-    "eval": {                         # `sragent eval` only
-        "models": {},                 # judge (LLM-as-judge), judge2 (inter-judge agreement), reviewer (simulated person,
-                                      #   Claim 1); a cell like those of `models`; unset = models.default.writer
-        "budget_usd": 8.0,            # per evaluation run (each run has its own usage.jsonl)
-        "seed": 2026,
-        "grounding_max_studies": 15,  # null = all supplied studies
-        "claim1_sets": 2,
-        "claim1_repeats": 1,
-        "claim1_source_chars": 5000,
-        "claim1_total_chars": 450000,   # cap on the whole materials bundle (~115k tokens); the per-study cap shrinks (for both conditions) to fit
-        "claim1_genuine_checks": 5,
-        "claim2_cases_per_type": 1,
-        "claim2_repeats": 1,
-        "claim2_build_attempts": 3,
-        "judge_agreement_items": 25,
-        "human_audit_items": 15,
-    },
-    "pipeline": {
-        "human_mode": "human_in_the_loop",   # human_in_the_loop | agent_only (see provenance.py)
-        "max_records": None,          # cap #records screened (cost control)
-        "screen_sample_seed": 13,
-        "fulltext": True,             # try Europe PMC open-access full text
-        "fulltext_dir": None,         # where supplied PDFs are read from; None = <run_dir>/fulltext
-        "fulltext_unclear": "await",  # still unclear after the full text: await (a person decides) | include | exclude
-        "reassess_excluded": "all",   # after a criterion changes, an excluded record is read again: all = always, so every record
-                                      #   has an answer on every criterion; needed = only if an answer could lift its exclusion
-        "fulltext_screen_chars": 15000,   # prompt budget for full-text screening (section-prioritised, see evidence.packed)
-        "context_chars": 60000,       # prompt budget for extraction / RoB; longer papers are read in parts
-        "max_stored_chars": 400000,   # the whole text is stored; prompts select from it
-        "open_access_lookup": True,   # Unpaywall (needs contact_email) / OpenAlex legal OA copies
-        "keep_fetched_files": True,   # keep what the agent fetched in fulltext/auto/: the text (.txt) and the PMC PDF when available
-        "wait_for_pdfs": False,       # stop before the synthesis while requested full texts are missing (real reviews)
-        "confirm_search": False,      # stop before the search until the review team has confirmed the query (To-do list)
-        "verify_rob": "off",          # risk-of-bias drafts with a reason for a second look (the agent's own doubt, a judgment
-                                      #   without a cited sentence, an overall milder than a domain): off -> to a person;
-                                      #   flagged -> the verifier settles them, a person sees only what it cannot settle
-        "verify_screening": "off",    # a second agent (the stage's verifier) reads screening decisions: off | pending | conflict | full_text | all
-                                      #   pending: only records undecided after their full text (it decides, or leaves it to a person)
-                                      #   conflict: also full-text decisions the screener's overall answer disagrees with
-                                      #   full_text: every full-text decision; all: also title/abstract exclusions (disputes go to a person)
-        "batch_stages": [],           # screen, eligibility: those stages' model calls go through Anthropic's Message Batches
-                                      #   (half price; usually within the hour, at most 24 hours; other providers: normal calls)
-        "verify_screening_blind": False,   # the screening verifier reads the record and the criteria without the screener's
-                                      #   answer; the two readings are compared afterwards (an independent second reading)
-        "pdf_parser": "auto",         # auto | azure_cu | pdftotext
-        "azure_cu_analyzer": "prebuilt-documentSearch",   # or prebuilt-layout (no figure descriptions, cheaper)
-        "vision_pages": False,        # without Azure: transcribe table/figure pages with the (multimodal) agent model
-        "vision_max_pages": 6,
-        "citation_chasing": True,     # backward + forward snowballing from included studies (OpenAlex)
-        "citation_chasing_rounds": 1,
-        "citation_chasing_max_citing": 400,
-        "validate_terms": True,
-        "verify_synthesis": True,
-        "repair_synthesis": True,     # one repair round for statements the self-check faulted (narrow or retire)
-        "skip_stages": [],            # stages to leave out, e.g. [rob]; plan, screen and report cannot be skipped
-    },
-    # How the update engine treats each kind of output when it is out of date (engine.py):
-    #   auto     bring it up to date and apply (the agent's own work)
-    #   propose  bring it up to date in a sandbox and propose the result for a person to accept
-    #   manual   only list it; a person decides what to do
-    "update_policy": {"screen": "auto", "extraction": "auto", "rob": "auto", "synthesis": "auto"},
-    "feedback": {
-        "verify_feedback": True,      # check user feedback against evidence first
-        "propagate": True,            # dependency-aware (True) vs local-edit (False)
-        "auto_accept": False,         # apply proposals without human confirmation
-        "post_check": True,           # re-check every revised output, one repair round
-        "max_repair_rounds": 1,
-        "global_audit": True,         # review-wide consistency audit after dependency-aware revisions
-    },
-}
+# Every setting (its default, allowed values and meaning) is one entry of settings.SETTINGS; written here are only the
+# structured sections. `budget` (required; budget_limits): `total_usd`, one hard ceiling, and a limit for every stage
+# that calls a model (MODEL_STAGES), a number or `unlimited`; a call runs only when both have room. `models`: the
+# model of each stage and role (04 §6), models.<stage>.<role>, else models.default.<role>. Roles: writer (produces the
+# stage's output) and verifier (the second reading; unset = models.default.writer). A cell is a model name or {model,
+# reasoning_effort, provider, pricing, base_url, extra_body, and any llm_defaults key}; provider and price come from
+# the model catalog when not written. Stages: protocol search screen eligibility snowball extract rob synthesis, and
+# feedback (your feedback and the revisions it starts). A stage's cells are fixed once it has started. `eval.models`:
+# judge (LLM-as-judge), judge2 (inter-judge agreement), reviewer (simulated person, Claim 1); unset = models.default.writer.
+DEFAULTS: dict[str, Any] = settings.defaults(
+    {"budget": None, "models": {"default": {"writer": "gpt-6.1-sol"}}, "eval": {"models": {}}})
 
 
 def deep_merge(base: dict, over: dict) -> dict:
@@ -186,36 +96,26 @@ def load_config(path: str | os.PathLike | None, overrides: dict | None = None) -
     if (cfg.get("topic") or {}).get("meta_analysis"):
         from .meta import plan_of
         plan_of(cfg["topic"])          # the analysis plan names real columns
-    if p.get("verify_screening") not in (None, "off", "pending", "conflict", "full_text", "all"):
-        raise ValueError(f"pipeline.verify_screening: {p['verify_screening']!r}; use off, pending, conflict, full_text or all")
     if p["human_mode"] == "agent_only" and p["fulltext_unclear"] == "await":
         raise ValueError("pipeline.fulltext_unclear: await leaves records for a person to decide; "
                          "with human_mode: agent_only set it to include or exclude")
-    if p["reassess_excluded"] not in ("needed", "all"):
-        raise ValueError(f"pipeline.reassess_excluded: {p['reassess_excluded']!r}; use needed or all")
     if "budget_usd" in cfg:
         raise ValueError("budget_usd was replaced by budget: a total and a limit per stage, e.g. "
                          "budget: {total_usd: 30, stages: {protocol: unlimited, screen: 5, ...}} (configs/README.md)")
     unknown = set(cfg) - set(DEFAULTS) - {"topic", "_config_dir", "_catalog", "job_model"}
     if unknown:
         raise ValueError(f"unknown settings: {', '.join(sorted(unknown))} (configs/README.md lists the run file's sections)")
-    bad = set(cfg["llm_defaults"]) - set(DEFAULTS["llm_defaults"])
+    bad = settings.unknown(cfg)
     if bad:
-        raise ValueError(f"llm_defaults: unknown keys {', '.join(sorted(bad))}; models are chosen under models: "
-                         "(models.default.writer, models.<stage>.<role>)")
+        raise ValueError(f"unknown settings: {', '.join(bad)} (configs/README.md lists every setting"
+                         + ("; models are chosen under models:, e.g. models.default.writer" if any(
+                             b.startswith("llm_defaults.") for b in bad) else "") + ")")
+    bad = settings.check(cfg)
+    if bad:
+        raise ValueError("; ".join(bad))
     _check_models(cfg)
     if cfg.get("budget") is not None:   # a written budget: is checked here; LLMHub (any model call) requires one
         budget_limits(cfg)
-    for k, v in (cfg.get("update_policy") or {}).items():
-        if k not in ("screen", "extraction", "rob", "synthesis") or v not in ("auto", "propose", "manual"):
-            raise ValueError(f"update_policy.{k}: {v!r}; keys are screen, extraction, rob, synthesis and values auto, propose or manual")
-    p["skip_stages"] = [stagespec.run_until(x) for x in (p.get("skip_stages") or [])]
-    bad = set(p.get("batch_stages") or []) - set(BATCH_STAGES)
-    if bad:
-        raise ValueError(f"pipeline.batch_stages: {', '.join(sorted(bad))}; only {', '.join(BATCH_STAGES)} can run as batches")
-    bad = [x for x in p["skip_stages"] if x in ("protocol", "screen", "report")]
-    if bad:
-        raise ValueError(f"pipeline.skip_stages: {', '.join(bad)} cannot be skipped")
     if p["max_records"] and not is_benchmark(cfg):
         raise ValueError("pipeline.max_records drops records at random; it is only for benchmark topics "
                          "(records.source: synergy), where the known answers are always kept")
@@ -291,7 +191,6 @@ def _with_model(cfg: dict, base: dict, ov: dict) -> dict:
 MODEL_STAGES = stagespec.model_slots()        # the stages with model cells (models.<stage>.<role>), then feedback
 STAGE_LABELS = {k: stagespec.label(k) for k in MODEL_STAGES}
 EVAL_ROLES = ("judge", "judge2", "reviewer")
-BATCH_STAGES = ("screen", "eligibility")      # the stages whose bulk calls can go through a batch API
 UNLIMITED = "unlimited"
 
 

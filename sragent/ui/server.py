@@ -23,7 +23,7 @@ from urllib.parse import unquote, parse_qs, urlparse
 
 import yaml
 
-from .. import stagespec, state
+from .. import settings, stagespec, state
 from ..config import EFFORTS, MODEL_STAGES, STAGE_LABELS, is_benchmark, load_config, load_secrets, model_for
 from ..config_lock import ConfigChanged
 from ..context import Ctx
@@ -31,7 +31,7 @@ from ..llm import BUDGET_STOP
 from .configs import Library
 
 STATIC = Path(__file__).parent / "static"
-STAGE_JOBS = ("run", "pdfs", "sync", "reassess_rob")   # pipeline work: every stage uses its own models (models.<stage>.<role>)
+STAGE_JOBS = ("run", "sync", "reassess_rob")   # pipeline work: every stage uses its own models (models.<stage>.<role>)
 
 _STARTED = time.time()
 _CODE: tuple[float, list[str]] = (0.0, [])
@@ -198,7 +198,7 @@ class App:
             return f"Update outputs after your edit of {spec.get('target')}"
         if a == "feedback":
             return f"Feedback on {spec.get('target') or 'the review'}: {(spec.get('text') or '')[:60]}"
-        return {"pdfs": "Process added PDFs", "sync": "Update outputs after decisions",
+        return {"sync": "Update outputs after decisions",
                 "reassess_rob": "Redraft every risk-of-bias assessment",
                 "eval": f"Evaluation ({spec.get('suite', 'all')})"}.get(a, a)
 
@@ -286,10 +286,6 @@ class App:
         action = opts.get("action", "run")
         if action == "run":
             calls = remaining_calls(ctx, opts.get("max_records") or None, opts.get("until", "report"))
-        elif action == "pdfs":
-            from ..stages.fulltext import new_local_files
-            n = len(new_local_files(ctx))
-            calls = {"screen_full_text": n, "extract": n, "rob": n, "feedback": n}
         elif action == "sync":
             from ..sync import pending_changes
             pc = pending_changes(ctx)
@@ -348,7 +344,7 @@ class App:
         # a job carries a model only when the person picked one for that job; otherwise every call follows
         # models.<stage>.<role>. Spending follows the run file's budget: (no cap of its own per job).
         self._record(spec)
-        if spec.get("action") in ("run", "pdfs", "sync", "eval"):
+        if spec.get("action") in ("run", "sync", "eval"):
             (self.run_dir / "ui_settings.json").write_text(json.dumps(
                 {k: spec.get(k) for k in ("agent", "judge", "max_records", "until", "suite")}, indent=1))
         with self.lock:
@@ -378,8 +374,6 @@ class App:
         a = spec["action"]
         if a == "run":
             return base + ["run", "--config", str(cfgp), "--until", spec.get("until", "report")]
-        if a == "pdfs":
-            return base + ["pdfs", "--config", str(cfgp)]
         if a == "sync":
             return base + ["sync", "--config", str(cfgp)]
         if a == "reassess_rob":
@@ -833,6 +827,61 @@ class App:
             self.stale = True
         return {"ok": r.get("ok", False), "message": "Saved in " + lib.rel(p) if r.get("ok") else r.get("message")}
 
+    # ------------------------------------------------------------ settings (settings.SETTINGS)
+    def settings_view(self) -> dict:
+        """Every setting with its value, where it comes from (this run file, an included file or the default) and
+        whether it is locked (fixed, and recorded when the review started)."""
+        from .. import config_lock, settings
+        from ..config import _load_layer
+        raw = yaml.safe_load(Path(self.config_path).read_text()) or {}
+        layered = _load_layer(Path(self.config_path))
+        rec = (config_lock.read_meta(self.run_dir / "store.json").get("config_lock") or {}).get("values") or {}
+        out = settings.describe(is_benchmark(self.cfg))
+        for it in out["items"]:
+            k = it["key"]
+            source = "run file" if _written(raw, k) else "included file" if _written(layered, k) else "default"
+            it["value"] = settings.get(raw if source == "run file" else self.cfg, k)
+            it["source"] = source
+            it["locked"] = it["fixed"] and k in rec
+        out["file"] = getattr(self, "config_rel", self.config_path)
+        return out
+
+    def save_settings(self, changes: dict, lib: "Library") -> dict:
+        """Write the changed settings into the run file, each on its own line (comments and the rest kept). A fixed
+        setting is refused once the review has started; it is changed in the file and accepted with a reason."""
+        from .. import settings
+        try:
+            p = lib.resolve(self.config_path)
+        except ValueError:
+            return {"ok": False, "message": "This run file is outside configs/; edit its settings in the file."}
+        now = {it["key"]: it for it in self.settings_view()["items"]}
+        text, done = p.read_text(), []
+        for key, v in (changes or {}).items():
+            s = settings.BY_KEY.get(key)
+            if s is None or not s.form or key not in now:
+                return {"ok": False, "message": f"{key} cannot be set here"}
+            if now[key]["locked"]:
+                return {"ok": False, "message": f"{s.label} ({key}) is fixed since the review started. Change it in the "
+                                                "run file and accept the change with a reason, or make a new run file."}
+            v = settings.coerce(s, v)
+            err = settings.problem(s, v)
+            if err:
+                return {"ok": False, "message": err}
+            if v != now[key]["value"]:
+                text = lib.set_key(text, key, v)
+                done.append(key)
+        if not done:
+            return {"ok": True, "message": "Nothing changed"}
+        chk = lib.check(self.config_path, text)
+        if chk["errors"]:
+            return {"ok": False, "message": "; ".join(chk["errors"])}
+        r = lib.save(self.config_path, text, p.stat().st_mtime)
+        if r.get("ok"):
+            self.stale = True
+        return {"ok": r.get("ok", False), "saved": done, "message": (
+            f"Saved {len(done)} setting{'s' if len(done) > 1 else ''} in {lib.rel(p)}; a running job keeps the settings "
+            "it started with") if r.get("ok") else r.get("message")}
+
     def _budget_stop(self, since: float | None) -> dict | None:
         """The limit that stopped the job (budget_stop.json, written by CostTracker.check) when it is this job's."""
         try:
@@ -945,18 +994,18 @@ class App:
 
     def state(self) -> dict:
         from .. import todos
-        from ..stages.fulltext import fulltext_dir, needed_pdfs, new_local_files
+        from ..stages.fulltext import added_files, fulltext_dir, needed_pdfs
         from .steps import steps
         with self.lock:
             self._drain_answers()      # changes queued while a command (outside the interface) held the folder
         ctx = self.ctx()
         tlist = todos.build(ctx) if ctx.store.get("protocol") else []
-        if self.job is not None and self.job.get("action") in ("sync", "pdfs"):
+        if self.job is not None and self.job.get("action") == "sync":
             tlist = [t for t in tlist if t["kind"] != "sync"]   # already being done
         pend = {a["todo_id"] for a in self.pending_answers}
         for t in tlist:
             t["pending"] = t["id"] in pend
-        nf = new_local_files(ctx) if ctx.store.get("protocol") else []
+        nf = added_files(ctx) if ctx.store.get("protocol") else {"new": [], "ignored": [], "wrong": []}
         sync_t = next((t for t in tlist if t["kind"] == "sync"), None)
         from .. import graph
         stale = graph.stale_summary(ctx.store) if ctx.store.get("protocol") else {"n": 0, "by_type": {}, "pinned": 0}
@@ -967,7 +1016,7 @@ class App:
             stale["est_usd"] = float(m.group(1)) if m else None
         from ..stages.report import open_flags
         of = open_flags(ctx) if ctx.store.get("protocol") else {"n": 0, "by_source": {}}
-        return {"next": todos.next_action(ctx, tlist, self.job is not None, len(nf)),
+        return {"next": todos.next_action(ctx, tlist, self.job is not None, len(nf["new"])),
                 "code_changed": code_changed(), "stale": stale, "open_flags": {"n": of["n"], "by_source": of["by_source"]},
                 "ruled": todos.rule_exclusions(ctx),
                 "run": {"name": self.run_dir.name, "run_dir": str(self.run_dir), "config": self.config_path,
@@ -975,10 +1024,10 @@ class App:
                         "human_mode": self.human_mode(),
                         "spent_usd": round(self.spent(), 4), "topic": ctx.topic.get("question", ""),
                         "manuscript": (Path(self.cfg["_config_dir"]) / "report_plan.yaml").exists()},
-                "steps": steps(ctx, tlist), "todos": tlist, "job": self.job_view(), "budget": self.budget_view(),
+                "steps": steps(ctx, tlist, len(nf["new"])), "todos": tlist, "job": self.job_view(), "budget": self.budget_view(),
                 "registry": [{"key": s.key, "label": s.label, "llm": s.llm} for s in stagespec.STAGES],
                 "fulltext": {"dir": str(fulltext_dir(ctx)), "needed": needed_pdfs(ctx) if ctx.store.get("protocol") else [],
-                             "new_files": nf}}
+                             "added": nf}}
 
     def test_model(self, sel: dict) -> dict:
         """One tiny call (a few tokens; well under $0.001) to check the key, credit and model name."""
@@ -1077,10 +1126,19 @@ class Workspace:
             out["catalog_models"] = self.lib.catalog_models()
         except ValueError:
             out["catalog_models"] = []
+        out["settings"] = settings.describe()      # the new-run and new-review forms, and the run file's help
         return out
 
 
 # ---------------------------------------------------------------- HTTP
+def _written(d: dict, key: str) -> bool:
+    """Whether the dotted key is written in the mapping d."""
+    *path, last = key.split(".")
+    for part in path:
+        d = d.get(part) if isinstance(d, dict) else None
+    return isinstance(d, dict) and last in d
+
+
 def _sizes(ctx) -> dict:
     """Input tokens per call measured on this review (estimate.sizes); {} when it cannot be measured."""
     from ..estimate import sizes
@@ -1198,6 +1256,8 @@ def make_handler(ws: Workspace):
                 app = self._app(q)
                 if path == "/api/models":
                     return self._send(200, app.models())
+                if path == "/api/settings":
+                    return self._send(200, app.settings_view())
                 if path == "/api/job":
                     return self._send(200, app.job_view())
                 if path == "/manuscript":
@@ -1309,6 +1369,11 @@ def make_handler(ws: Workspace):
                 if path == "/api/data_items":
                     r = app.data_items(b, ws.lib)
                     if r.get("ok"):
+                        ws.changed()
+                    return self._send(200, r)
+                if path == "/api/settings":
+                    r = app.save_settings(b.get("changes") or {}, ws.lib)
+                    if r.get("ok") and r.get("saved"):
                         ws.changed()
                     return self._send(200, r)
                 if path == "/api/budget":

@@ -78,7 +78,7 @@ Costs (benchmark sizes: about 300 records, 130 full texts, 26 included): a revie
 ### Rules
 
 1. **Three kinds of file, one job each.** `topic.yaml` only has `topic:`. The catalog `models.yaml` only has `models:` (facts about models). A run file has `include:` (its folder's `topic.yaml`), the models it chooses (`models:`, and `eval.models` for evaluation), the request settings every model shares (`llm_defaults`) and run settings.
-2. **Layering.** `include:` files are loaded first, in order; keys in the including file override them. Nested sections merge key by key, so a run file writes only what it changes. Anything not written takes the default from `DEFAULTS` in `sragent/config.py`, which lists every key.
+2. **Layering.** `include:` files are loaded first, in order; keys in the including file override them. Nested sections merge key by key, so a run file writes only what it changes. Anything not written takes its default from the one list of settings, `sragent/settings.py` (tables under Keys below).
 3. **Models inherit.** The model of a stage and role is `llm_defaults`, then `models.default.<role>`, then `models.<stage>.<role>`; write in a cell only what differs (a model name alone, or `{model, reasoning_effort, ...}`). A verifier with no cell of its own is `models.default.writer`. The evaluation roles are `eval.models.<role>` over `models.default.writer`. The provider and price of a cell's model come from the catalog, unless the cell writes its own.
 4. **Paths.** `include`, `api_env`, `local.endpoints_file` and `models_file` are relative to the file they are written in. `cache_dir`, `pipeline.fulltext_dir` and the topic's `records.data_dir`, `records.file` and `protocol_file` are relative to the project root (run `sragent` from there). `run_dir` is derived from the run file's path; write it only to override that.
 5. **Naming.** One folder per topic. Benchmark run files are `<models>_<characteristic>.yaml` (e.g. `gemini_agentonly`, `local_agentonly`); a review's run file is `run.yaml`.
@@ -128,28 +128,13 @@ See `review/_template/topic.yaml` (a real review) and `benchmark/emicizumab_pk/t
 
 ### Keys
 
-Defaults are in parentheses.
-
-**Top level (run file)**
+**Structured sections (run file)**
 
 | Key | Meaning |
 |---|---|
 | `include` | files loaded first (the folder's topic.yaml) |
-| `run_dir` (derived: `runs/<run file's path under configs/>`) | output folder; write it only to override |
-| `cache_dir` (`.cache`) | LLM and HTTP cache shared by all runs |
 | `budget` (required) | what `run_dir` may spend, in USD: `total_usd`, one hard ceiling, and `stages`, a limit for every stage that calls a model (`protocol`, `search`, `screen`, `eligibility`, `snowball`, `extract`, `rob`, `synthesis`, `feedback`), each a number or `unlimited`. A missing stage is an error (`retrieve` and `report` make no model calls). A call runs only when the total and its stage both have room; a job that reaches a limit stops cleanly and keeps what it finished, and run again after the limit is raised it continues (the web interface: **Raise and resume**). Spending is cumulative (usage.jsonl); the section can change at any time (Settings → Budget). Evaluations have their own `eval.budget_usd` |
-| `contact_email` | sent to NCBI, Unpaywall and OpenAlex; Unpaywall needs it. May also be put in `api_env.yaml` (kept out of git) instead of the run file |
-| `ncbi_api_key` | optional, higher PubMed rate limit |
-| `models_file` (`configs/models.yaml`) | the model catalog |
-
-**`llm_defaults` (run file)**: the request settings every model uses; a model cell can override any of them.
-
-| Key | Meaning |
-|---|---|
-| `api_env` (`api_env.yaml`) | file with the API keys |
-| `temperature` (0.0), `max_tokens` (8192), `timeout` (600 s), `max_retries` (4) | request settings |
-| `json_mode` (true) | ask for JSON output (`response_format`) |
-| `concurrency` (4) | parallel requests from this process |
+| `models`, `eval.models` | the model of each stage and role, and of each evaluation role (below) |
 
 **`models` (run file)**: the model of each stage and role. `models.default.writer` (required; `gpt-6.1-sol` unless written) is the model of every stage and role not written otherwise; `models.default.verifier` is the model of every second reading (unset: `models.default.writer`). `models.<stage>.writer` and `models.<stage>.verifier` override them for one stage. Stages: `protocol`, `search`, `screen` (title/abstract), `eligibility` (full-text screening; its verifier also settles the eligibility doubts raised at extraction), `snowball` (citation chasing, which screens the papers it finds), `extract`, `rob`, `synthesis` (writing, and the verifier's check of each statement), and `feedback` (your feedback: locating, checking and the revisions it starts). Only `screen`, `eligibility`, `rob`, `synthesis` and `feedback` have a verifier. Full-text retrieval (`retrieve`) and the report make no model calls. A cell is a model name or a mapping:
 
@@ -164,24 +149,135 @@ Defaults are in parentheses.
 
 The web interface's Settings page edits this section (a table of stages and roles). A stage's cells are fixed once that stage has started (rule 6); stages not yet started can be changed freely. A model picked in the web interface for one re-run or one piece of feedback replaces the writers of that job only (never a verifier). Every call is booked to its stage and role (`usage.jsonl`, the Activity page and each stage page); the report lists the model each stage ran with.
 
-**`local` (run file, for `provider: local`)**: `endpoints_file` (`local_endpoints.yaml` in the project root), `poll_interval` (2 s), `retry_interval` (5 s), `probe_timeout` (5 s), `wait_timeout` (null = wait until cancelled). See GUIDE section 4.
+**Every other setting.** One list in `sragent/settings.py` gives each setting's default, values, meaning and whether it is fixed once the review has started; the defaults, the checks when a run file loads, the fixed settings of rule 6, the web interface's Settings page and New-review form, and the tables below are all made from it (`sragent settings --readme` rewrites the tables; a test checks that they match). A run file writes only what differs from the default. On the **Settings** page (Run settings) each one is a field, the advanced ones folded; a setting marked fixed is locked there once the review has started (rule 6). The New-review form starts a human-in-the-loop review with `confirm_search`, `wait_for_pdfs`, `verify_screening: pending` and `verify_rob: flagged`. A model cell can override any `llm_defaults` key for its stage and role.
 
-**The switches that shape a review.** All under `pipeline:` in the run file except `budget`. Change them on the **Configs** page (open `run.yaml`, edit, save) or in a text editor. "Fixed" ones need an accept once the review has started (rule 6); the others take effect on the next run.
+<!-- settings:start (generated from sragent/settings.py by `sragent settings --readme`) -->
 
-| Key | Values (default first) | What it changes | Fixed after start |
+**People and gates** (`pipeline`)
+
+| Key | Default | Values | Meaning |
 |---|---|---|---|
-| `budget` | `total_usd` + a limit per stage | how much the run folder may spend; Settings → Budget edits it | no |
-| `human_mode` | `human_in_the_loop`, `agent_only` | whether people decide, edit and approve, or only supply PDFs | yes |
-| `fulltext_unclear` | `await`, `include`, `exclude` | a study still unclear after its full text: a person decides, or the rule includes / excludes it | yes |
-| `verify_screening` | `off`, `pending`, `conflict`, `full_text`, `all` | which screening decisions a second agent reads (levels below) | no |
-| `verify_screening_blind` | `false`, `true` | the screening verifier sees the screener's answer, or reads independently | no |
-| `verify_rob` | `off`, `flagged` | risk-of-bias drafts with a reason for a second look go to you, or to the verifier first | no |
-| `reassess_excluded` | `all`, `needed` | after a criterion changes, which excluded records are read again | no |
-| `confirm_search` | `false`, `true` | the search waits for a query the team confirmed | no |
-| `wait_for_pdfs` | `false`, `true` | the first synthesis waits until requested PDFs are supplied or declared not obtainable | no |
-| `citation_chasing` | `true`, `false` | follow references and citations of included studies (stage 6); `false` skips it | no |
-| `batch_stages` | `[]`, `[screen, eligibility]` | those stages' writer calls go through Anthropic batches at half price, slower | no |
-| `skip_stages` | `[]`, e.g. `[rob]` | stages left out entirely | no |
+| `pipeline.human_mode` | `human_in_the_loop` | `human_in_the_loop`, `agent_only` | **Fixed once the review has started.** human_in_the_loop: people approve the protocol, decide unclear records and confirm or correct the agent's work; agent_only: people only supply the full texts the agent asks for. In agent-only mode judgment actions are refused. Every human input is logged in provenance.jsonl. |
+| `pipeline.fulltext_unclear` | `await` | `await`, `include`, `exclude` | **Fixed once the review has started.** await: a person decides; include: included and flagged; exclude: excluded. With human_mode agent_only it must be include or exclude: no person decides. |
+| `pipeline.confirm_search` | `false` | `true`, `false` | The search runs only with a query the review team confirmed on the Search page; off: the agent's query runs. The Search page shows the agent's query and five alternatives with their PubMed counts; changes can be asked in plain words, and any query can be counted. |
+| `pipeline.wait_for_pdfs` | `false` | `true`, `false` | The first synthesis is written only once every requested full text is supplied or declared not obtainable. The run stops before the synthesis and lists what is missing (needed_pdfs.csv); `sragent run` continues when the list is settled. A synthesis that exists is never held back; later PDFs still reach it through the update engine. |
+
+**Second readings and checks** (`pipeline`)
+
+| Key | Default | Values | Meaning |
+|---|---|---|---|
+| `pipeline.verify_screening` | `off` | `off`, `pending`, `conflict`, `full_text`, `all` | Which screening decisions a second agent (the stage's verifier) reads: pending = records undecided after their full text; conflict = also those the screener's overall answer disagrees with; full_text = every full-text decision; all = also title/abstract exclusions. See Second readings of screening below. |
+| `pipeline.verify_screening_blind` | `true` | `true`, `false` | The screening verifier reads the record and the criteria without the screener's answer, and the two readings are compared afterwards; off: it is shown that answer. Shown the first answer, the verifier tends to agree with it: on the benchmark (docs/refactor/06-update-plan.md, check 29) the anchored reading agreed with every answer, the blind one caught a missed study and two of three full-text errors. |
+| `pipeline.verify_rob` | `off` | `off`, `flagged` | Risk-of-bias drafts with a reason for a second look: off = they go to a person; flagged = the verifier settles them first and a person sees only what it cannot settle. A reason is the agent's own doubt about a domain, a low or high judgment citing no sentence, or an overall milder than a domain. With flagged, the verifier (models.rob.verifier) reads the source, the draft and the reasons; its judgments replace the draft's and the agent's are kept beside them. Drafts without a reason are optional in both cases and marked as drafts in the report. One verifier call per flagged draft. |
+| `pipeline.verify_synthesis` | `true` | `true`, `false` | Every synthesis statement is checked against the data it cites. |
+| `pipeline.repair_synthesis` | `true` | `true`, `false` | One repair round: a statement the check faulted is narrowed to what the data show, checked again, and retired if still unsupported. |
+| `pipeline.validate_terms` | `true` | `true`, `false` | Drug and disease terms are looked up in RxNorm, PubChem, ChEMBL and MONDO; the result is a marker beside the value. |
+
+**Screening** (`pipeline`)
+
+| Key | Default | Values | Meaning |
+|---|---|---|---|
+| `pipeline.reassess_excluded` | `all` | `all`, `needed` | all: every excluded record is read again, so each has an answer on every criterion; needed: only those an answer on the changed criterion could bring back. With needed, the others stay excluded and show "Not assessed" on that criterion until a later change makes the answer matter. Edit criteria on the protocol card lets you choose for one change, with both costs shown. Records excluded by a screening rule are never read again. |
+| `pipeline.batch_stages` | `[]` | a list of `screen`, `eligibility` | These stages' writer calls go through the provider's batch API at half price; the answers usually arrive within the hour, at most 24 hours. Only the anthropic provider offers it; other providers make normal calls. 1,000 requests per batch, written to the review before the next is sent; a job stopped while waiting collects its batch next time without paying twice. Only as many requests as the budget has room for are sent; one with no usable answer is asked normally. Verifier calls are normal calls. |
+| `pipeline.max_records` | `null` | a whole number, or `null` | **Fixed once the review has started.** Benchmark only. Screen a sample of this many records; every known answer is kept. Empty: all records. |
+| `pipeline.screen_sample_seed` | `13` | a whole number | **Fixed once the review has started.** Benchmark only. The seed of that sample. |
+| `pipeline.fulltext_screen_chars` | `15000` | a whole number | How much of a paper the full-text screener reads (abstract, results, tables and methods first). A small value makes it answer "not reported" for data later in the text; 60000 reads most papers whole. |
+
+**Full texts** (`pipeline`)
+
+| Key | Default | Values | Meaning |
+|---|---|---|---|
+| `pipeline.fulltext` | `true` | `true`, `false` | Open-access full texts are fetched from Europe PMC. |
+| `pipeline.open_access_lookup` | `true` | `true`, `false` | Unpaywall and OpenAlex are asked for legal open-access copies (Unpaywall needs the contact email). |
+| `pipeline.keep_fetched_files` | `true` | `true`, `false` | What the agent fetched is kept in fulltext/auto/ beside your PDFs: the parsed text and, for articles with a PMC id, the PDF. `sragent fetch-files` does it for an existing review. |
+| `pipeline.fulltext_dir` | `null` | a path, or `null` | Where supplied PDFs are read from, from the project root. Empty: <run folder>/fulltext. |
+| `pipeline.pdf_parser` | `auto` | `auto`, `azure_cu`, `pdftotext` | auto: Azure Content Understanding when it is configured, else pdftotext; a scan without a text layer is read by local text recognition. |
+| `pipeline.azure_cu_analyzer` | `prebuilt-documentSearch` | text | prebuilt-documentSearch, or prebuilt-layout (cheaper, no figure descriptions). |
+| `pipeline.vision_pages` | `false` | `true`, `false` | Without Azure, table and figure pages are transcribed by a multimodal writer model; this only adds to a PDF that already has text. |
+| `pipeline.vision_max_pages` | `6` | a whole number | The most pages of one paper transcribed that way. |
+| `pipeline.context_chars` | `60000` | a whole number | How much of a paper one extraction or risk-of-bias call reads; longer papers are read in parts. |
+| `pipeline.max_stored_chars` | `400000` | a whole number | How much of a full text is stored; prompts select from it. |
+
+**Stages** (`pipeline`)
+
+| Key | Default | Values | Meaning |
+|---|---|---|---|
+| `pipeline.citation_chasing` | `true` | `true`, `false` | The papers each included study cites and the papers citing it are found (OpenAlex, else NCBI) and screened like any record. Papers already in the review, published after the search end date, or not mentioning an intervention term are dropped first. No model calls of its own, but the screenings cost: about 6 new candidates per included study on the benchmark. Off: the report leaves citation searching out of its methods and flow diagram. |
+| `pipeline.citation_chasing_rounds` | `1` | a whole number | How many times citation chasing is repeated on what it found. |
+| `pipeline.citation_chasing_max_citing` | `400` | a whole number | The most citing papers looked at for one included study. |
+| `pipeline.skip_stages` | `[]` | a list of `search`, `retrieve`, `eligibility`, `snowball`, `extract`, `rob`, `synthesis` | These stages are left out entirely; protocol, title/abstract screening and the report cannot be. |
+
+**Out-of-date outputs** (`update_policy`)
+
+| Key | Default | Values | Meaning |
+|---|---|---|---|
+| `update_policy.screen` | `auto` | `auto`, `propose`, `manual` | auto = brought up to date and applied; propose = brought up to date and offered in Needs you to accept or reject; manual = only listed, a person decides. Outputs a person decided, confirmed or edited are never overwritten, whatever the policy. |
+| `update_policy.extraction` | `auto` | `auto`, `propose`, `manual` | auto = brought up to date and applied; propose = brought up to date and offered in Needs you to accept or reject; manual = only listed, a person decides. |
+| `update_policy.rob` | `auto` | `auto`, `propose`, `manual` | auto = brought up to date and applied; propose = brought up to date and offered in Needs you to accept or reject; manual = only listed, a person decides. |
+| `update_policy.synthesis` | `auto` | `auto`, `propose`, `manual` | auto = brought up to date and applied; propose = brought up to date and offered in Needs you to accept or reject; manual = only listed, a person decides. propose keeps every change to the conclusions under your approval. |
+
+**Feedback** (`feedback`)
+
+| Key | Default | Values | Meaning |
+|---|---|---|---|
+| `feedback.verify_feedback` | `true` | `true`, `false` | Your feedback is checked against the evidence before it changes anything. |
+| `feedback.propagate` | `true` | `true`, `false` | The outputs that depend on what the feedback changed are revised too; off: only the output it names. |
+| `feedback.auto_accept` | `false` | `true`, `false` | The agent's proposals are applied without asking you to accept them. |
+| `feedback.post_check` | `true` | `true`, `false` | Every revised output is checked again, with a repair round. |
+| `feedback.max_repair_rounds` | `1` | a whole number | Repair rounds after that check. |
+| `feedback.global_audit` | `true` | `true`, `false` | After revisions that reach other outputs, the whole review is audited for contradictions. |
+
+**Model requests** (`llm_defaults`)
+
+| Key | Default | Values | Meaning |
+|---|---|---|---|
+| `llm_defaults.concurrency` | `4` | a whole number | Model requests this process sends in parallel. |
+| `llm_defaults.max_tokens` | `8192` | a whole number | The most tokens a model may write in one reply. |
+| `llm_defaults.temperature` | `0.0` | a number | Sampling temperature. |
+| `llm_defaults.timeout` | `600` | a number | Seconds before a request is given up and tried again. |
+| `llm_defaults.max_retries` | `4` | a whole number | Retries of a failed request. |
+| `llm_defaults.json_mode` | `true` | `true`, `false` | Replies are asked for as JSON. On the anthropic provider the prompts that run once per record or study (screening and its verifier, extraction, risk of bias and its verifier, the statement check) also ask for their exact reply shape (sragent/schemas.py), so those replies are valid by construction; about 500 more input tokens a call (about 2,300 for extraction). Other providers keep plain JSON mode. |
+| `llm_defaults.api_env` | `api_env.yaml` | a path, or `null` | The file with the API keys, relative to the file it is written in. Empty: the keys come from environment variables only. |
+
+**Files and services** (top level)
+
+| Key | Default | Values | Meaning |
+|---|---|---|---|
+| `contact_email` | `""` | text | Sent to NCBI, Unpaywall and OpenAlex; Unpaywall needs it to find open-access full texts. It may be written in api_env.yaml (kept out of git) instead. |
+| `ncbi_api_key` | `""` | text | Optional: a higher PubMed rate limit. |
+| `cache_dir` | `.cache` | a path | Model and web answers cached for all runs, from the project root. |
+| `models_file` | `configs/models.yaml` | a path | The provider and price of each model, relative to the file it is written in. |
+| `run_dir` | `null` | a path, or `null` | Derived from the run file's path (runs/<its path under configs/>); write it only to override that. |
+
+**Local servers** (`local`)
+
+| Key | Default | Values | Meaning |
+|---|---|---|---|
+| `local.endpoints_file` | `local_endpoints.yaml` | a path | The live list of your vLLM servers and the roles each may serve, relative to the file it is written in. |
+| `local.poll_interval` | `2` | a number | Seconds between checks of the list. |
+| `local.retry_interval` | `5` | a number | Seconds before a failed server is tried again. |
+| `local.probe_timeout` | `5` | a number | Seconds a server has to answer a probe. |
+| `local.wait_timeout` | `null` | a number, or `null` | Seconds to wait for an updated or recovered server. Empty: until cancelled. |
+
+**Evaluation** (`eval`)
+
+| Key | Default | Values | Meaning |
+|---|---|---|---|
+| `eval.budget_usd` | `8.0` | a number | Benchmark only. US dollars one evaluation run may spend (each has its own usage.jsonl). |
+| `eval.seed` | `2026` | a whole number | Benchmark only. Seed of the evaluation's samples. |
+| `eval.grounding_max_studies` | `15` | a whole number, or `null` | Benchmark only. Empty: every supplied study. |
+| `eval.claim1_sets` | `2` | a whole number | Benchmark only. Material sets of Claim 1. |
+| `eval.claim1_repeats` | `1` | a whole number | Benchmark only. Repeats of each set. |
+| `eval.claim1_source_chars` | `5000` | a whole number | Benchmark only. Characters of each study's source text. |
+| `eval.claim1_total_chars` | `450000` | a whole number | Benchmark only. Cap on the whole materials bundle (about 115k tokens); the per-study cap shrinks for both conditions until it fits. |
+| `eval.claim1_genuine_checks` | `5` | a whole number | Benchmark only. Flags of the simulated reviewer checked for being genuine. |
+| `eval.claim2_cases_per_type` | `1` | a whole number | Benchmark only. Planted errors of each type. |
+| `eval.claim2_repeats` | `1` | a whole number | Benchmark only. Repeats of each case. |
+| `eval.claim2_build_attempts` | `3` | a whole number | Benchmark only. Attempts to build each case. |
+| `eval.judge_agreement_items` | `25` | a whole number | Benchmark only. Items both judges grade. |
+| `eval.human_audit_items` | `15` | a whole number | Benchmark only. Items in the human audit sheet. |
+
+<!-- settings:end -->
 
 **Second readings of screening (`verify_screening`).** Each level reads what the one before it reads, and more. One verifier call per record read; the Verify button on the Full-text screening page follows the level and shows the count and cost first.
 
@@ -194,44 +290,6 @@ The web interface's Settings page edits this section (a table of stages and role
 | `all` | also every title/abstract exclusion by the agent | all, plus title/abstract exclusions |
 
 When the two agents agree, the decision stands. When the verifier decides a record the screener left undecided, its decision stands ("included (verifier)"). When they disagree on a decision, the record becomes undecided and goes to you with both readings (agent-only: `fulltext_unclear` applies, flagged); a disputed title/abstract exclusion is forwarded to the full text. A decision you made is never read again.
-
-**`pipeline` (run file)**: every key.
-
-| Key | Meaning |
-|---|---|
-| `human_mode` (`human_in_the_loop`) | `agent_only`: people may only supply requested PDFs; judgment actions are refused. `human_in_the_loop`: people also decide, edit and approve. All human input is logged in `provenance.jsonl`. |
-| `max_records` (null) | benchmark only: screen a sample of this many records; every known answer is kept |
-| `screen_sample_seed` (13) | seed for that sample |
-| `fulltext` (true) | look for open-access full texts |
-| `fulltext_dir` (null = `<run_dir>/fulltext`) | where supplied PDFs are read from |
-| `fulltext_unclear` (`await`) | still unclear after the full text: `await` (a person decides), `include` (included and flagged) or `exclude`. With `human_mode: agent_only` it must be `include` or `exclude` (loading refuses `await`). |
-| `reassess_excluded` (`all`) | after a criterion is added or changed, which excluded records the model reads again. `all`: every excluded record, so each has an answer on every criterion. `needed`: only those an answer on that criterion could bring back (cheaper); the others stay excluded, are shown as "Not assessed" on that criterion, and are read if a later change makes the answer matter. This is the setting for a change made by importing `protocol.yaml` or asking the agent; **Edit criteria** on the protocol card lets you choose for that change in its preview, with both costs shown. Records excluded by a screening rule are never read again. |
-| `fulltext_screen_chars` (15000) | prompt budget for full-text screening (section-prioritised: abstract, results, tables, methods first). The screener only sees this much of the paper, so a small value makes it answer "unclear, not reported" for data that sit later in the text; API models take 60000, the whole paper |
-| `context_chars` (60000) | prompt budget for extraction and RoB; longer papers are read in parts |
-| `max_stored_chars` (400000) | how much of a full text is stored |
-| `open_access_lookup` (true) | Unpaywall / OpenAlex legal open-access copies |
-| `pdf_parser` (`auto`) | `auto`, `azure_cu` or `pdftotext` |
-| `azure_cu_analyzer` | Azure Content Understanding analyzer |
-| `vision_pages` (false), `vision_max_pages` (6) | read table/figure pages with a multimodal agent model. Only adds to a PDF that already has text: a scanned PDF with no text layer stays unreadable (add a text version, or the study is reported as unreadable) |
-| `citation_chasing` (true), `citation_chasing_rounds` (1), `citation_chasing_max_citing` (400) | stage 6, before data extraction: for each included study, the papers it cites and the papers citing it (OpenAlex, else NCBI links; up to `citation_chasing_max_citing` citing papers each). Papers already in the review, published after the search end date, or not mentioning an intervention term are dropped; the rest go through title/abstract screening, Full texts and full-text screening like any record (no model calls of its own, but those screenings cost). About 6 new candidates per included study on the benchmark. `false` skips it; the report then leaves citation searching out of its methods and flow diagram, so state in your write-up that it was not done |
-| `validate_terms` (true) | check drug and disease terms in RxNorm, PubChem, ChEMBL, MONDO |
-| `verify_synthesis` (true) | check every synthesis statement against the cited data |
-| `repair_synthesis` (true) | one repair round: a statement the check faulted is narrowed to what the data show, checked again, and retired if still unsupported |
-| `verify_rob` (`off`) | risk-of-bias drafts with a reason for a second look: the agent's own doubt about a domain, a low/high judgment citing no sentence, or an overall milder than a domain. `off`: they are required To-do items. `flagged`: the verifier (`models.rob.verifier`) reads the source, the draft and the reasons, and its judgments replace the draft's (the agent's are kept beside them, "set by the verifier"); only what it cannot settle reaches you. Drafts without a reason are optional in both cases and marked as drafts in the report. The New-review form sets `flagged` for human-in-the-loop reviews. One verifier call per flagged draft |
-| `verify_screening` (`off`) | `off`, `pending`, `conflict`, `full_text` or `all`: which screening decisions a second agent (`models.screen.verifier` or `models.eligibility.verifier`) reads; see **Second readings of screening** above. The New-review form sets `pending` for human-in-the-loop reviews |
-| (no key) structured replies | On Claude models the prompts that run once per record or study (screening, its verifier, extraction, risk of bias and its verifier, the statement check) ask the API for their exact JSON shape (`sragent/schemas.py`), so those replies are valid JSON by construction; about 500 more input tokens per call (about 2,300 for extraction). `json_mode: false` in a model cell turns it off. Other providers keep plain JSON mode |
-| `batch_stages` (`[]`) | `screen`, `eligibility`: those stages' writer calls go through Anthropic's Message Batches at half price. The job waits for the answers (usually within the hour, at most 24 hours; 1,000 requests per batch, written to the review before the next is sent); a job stopped while waiting collects its batch next time, without paying twice. Only as many requests as the budget has room for are sent. A request with no usable answer is asked normally. Verifier calls and other providers use normal calls |
-| `verify_screening_blind` (false) | the screening verifier is shown the record and the criteria, not the screener's assessments or decision; the two readings are compared afterwards with the same outcomes. An independent second reading (the default verifier sees the first answer, which pulls it towards agreeing); the benchmark compares the two before this becomes the default |
-| `confirm_search` (false) | human-in-the-loop: the search runs only with a query the review team confirmed on the Search stage page (Search strategy: the agent's query and five alternatives with their PubMed counts, changes asked in plain words, any query counted); without it the agent's query runs. The New-review form sets it for human-in-the-loop reviews |
-| `keep_fetched_files` (true) | what the agent fetched is kept in `fulltext/auto/` beside your PDFs: the parsed text (`<id>.txt`) and, for articles with a PMC id, the PDF from Europe PMC or NCBI (`<id>.pdf`, best effort). `sragent fetch-files` does it for an existing review |
-| `wait_for_pdfs` (false) | real reviews: the first synthesis is written only once every requested full text has been supplied or declared not obtainable, so it is written once on the settled set; the run stops before the synthesis and says what is missing (`needed_pdfs.csv`), and `sragent run` continues when the list is settled. A synthesis that exists is never held back; later PDFs still propagate through the update engine |
-| `skip_stages` ([]) | stages to leave out, e.g. `[rob]` or `[snowball]`; `protocol`, `screen` and `report` cannot be skipped (the earlier `fulltext` skips both `retrieve` and `eligibility`) |
-
-**`update_policy` (run file)**: how the update engine treats each kind of output when it is out of date (a dependency changed after it was computed): `screen`, `extraction`, `rob`, `synthesis`, each `auto` (brought up to date and applied: the default), `propose` (brought up to date in a sandbox and offered in the To-do list to accept or reject) or `manual` (only listed; a person decides). Example: `update_policy: {synthesis: propose}` keeps every change to the conclusions under your approval. Outputs a person decided, confirmed or edited are never overwritten whatever the policy.
-
-**`feedback` (run file)**: `verify_feedback` (true, check feedback against the evidence first), `propagate` (true, revise dependent outputs), `auto_accept` (false, apply proposals without confirmation), `post_check` (true), `max_repair_rounds` (1), `global_audit` (true).
-
-**`eval` (run file; `sragent eval` only)**: `budget_usd` (8.0 per evaluation run), `seed` (2026), `grounding_max_studies` (15; null = all), `claim1_sets` (2), `claim1_repeats` (1), `claim1_source_chars` (5000), `claim1_total_chars` (450000, about 115k tokens; the per-study cap shrinks for both conditions until the evidence-linked bundle fits), `claim1_genuine_checks` (5), `claim2_cases_per_type` (1), `claim2_repeats` (1), `claim2_build_attempts` (3), `judge_agreement_items` (25), `human_audit_items` (15). See GUIDE section 10.
 
 **`topic` (topic file)**
 
