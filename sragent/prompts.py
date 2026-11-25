@@ -432,6 +432,55 @@ Return JSON: {{"text": str, "cites": [study ids], "scope": str}}  (the repaired 
 Rules: narrow the claim to what the data show (population, regimen, subgroup, numbers); drop studies whose
 data do not carry it; add no study that is not listed above; use only numbers from the data."""
 
+# ----------------------------------------------------------------------------- stage audits (pipeline.stage_audits)
+AUDIT_SCREEN = """Look over title/abstract exclusions of a systematic review for records that may be eligible after all.
+
+QUESTION: {question}
+
+ELIGIBILITY CRITERIA (title/abstract stage):
+{criteria}
+
+EXCLUDED RECORDS (id in brackets, title, the start of the abstract, the criteria the screener found not met):
+{records}
+
+Return JSON: {{"suspects": [{{"id": str, "why": str}}]}}
+Rules: list a record only when its title or abstract suggests it may meet every criterion; "why" says in one sentence
+what suggests it. Most exclusions are right, and an empty list is a good answer. Each record listed is read again,
+independently, against the criteria."""
+
+AUDIT_EXTRACT = """Look over values extracted from the included studies of a systematic review for values that look wrong
+when they are seen together.
+
+QUESTION: {question}
+
+ITEM: {item}: {description}
+
+VALUES (id in brackets: a study, or a study and a row of a results table):
+{values}
+
+Return JSON: {{"suspects": [{{"id": str, "why": str}}]}}
+Rules: list a value only for a reason you can state from the values themselves: a unit or scale unlike the others for
+the same measure (mg and g, a percentage and a fraction), a magnitude far from the others, a group size or count that
+cannot be right, treated and control that look swapped, a direction or p value that contradicts the numbers. Studies
+that differ in design, population or dose are not errors. "why" is one sentence. An empty list is a good answer. Each
+value listed is read again against its paper."""
+
+AUDIT_EXTRACT_VERIFY = """An audit across studies doubts one value extracted for a systematic review. Read the paper and
+settle it.
+
+STUDY: {rid}
+ITEM: {item}: {description}
+EXTRACTED: {value}
+WHY IT WAS DOUBTED: {why}
+
+SOURCE ({kind}; numbered sentences):
+{text}
+
+Return JSON: {{"verdict": "correct"|"wrong"|"unclear", "explanation": str, "evidence": [sentence ids], "value": str}}
+"correct": the paper reports what was extracted (an unusual value can be right); "wrong": it does not, and "value"
+gives what the paper reports; "unclear": the paper does not settle it. "evidence": the sentences that decide.
+"explanation": one or two sentences."""
+
 # ----------------------------------------------------------------------------- feedback
 LOCATE = """A user left feedback on a systematic review. Identify which output it targets.
 

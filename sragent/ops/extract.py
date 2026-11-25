@@ -18,6 +18,15 @@ def run(ctx, fresh: bool = False) -> dict:
     return {"message": "extraction done"}
 
 
+@operation("extract.audit", "extract", "llm")
+def audit(ctx) -> dict:
+    """Look across the extracted values for ones unlike the others; each doubted value read against its paper."""
+    from .. import audit as stage_audit
+    r = stage_audit.extract_audit(ctx)
+    return {"message": f"values of {r['read']} studies audited, {r['suspects']} suspect(s); read against the paper: "
+                       f"{r['outcomes'] or 'none'}", **r}
+
+
 @operation("extract.edit_values", "extract", "human", reach=True)
 def edit_values(ctx, rid: str, fields: dict, note: str = "") -> dict:
     """Correct extracted values by hand; the agent keeps them in any later extraction."""

@@ -89,6 +89,17 @@ Checked against the run's store on 2026-11-17.
 - The earlier notes here (the false out-of-date search, the forwarded count, not confirming risk-of-bias drafts
   after a synthesis exists) are settled: N3 is done, and N4 is a display fix only.
 
+**To do in this review at the next update (kept open on 2026-11-25; the first and third are paid, cost first):**
+
+1. The self-check of the 11 statements brought to the pooled analysis by rule and not checked since: S5, S6, S11,
+   S12, S21, S22, S33, S34, S39, S40, S58 (`synthesis.verify_one`, one verifier call each).
+2. S41-S46, flagged by the refresh: their groups are no longer pooled (`other` in explant or tissue, two readouts)
+   or no longer in the analysis (`other` metabolite level in pregnant women, after the ratios moved out). A person
+   decides: keep, edit or retire.
+3. S47-S52, the statements of the groups not pooled, still rest on the pooling plan before 2026-11-25 (the engine
+   lists them as "kept: write the synthesis again"). Writing the synthesis again settles them (estimate on
+   2026-11-18: $3.56).
+
 ---
 
 ## Chunk A · Engine fixes (new, free, start now)
@@ -318,6 +329,28 @@ new ones. Texts the agent fetched itself aren't screened by it. Replacement:
 | 21 | Stage audits after screening and extraction | Do |
 | 22 | Plan narrator in the preview | Do |
 
+**Status (2026-11-25): done.**
+
+- 21: `sragent/audit.py`, setting `pipeline.stage_audits` (`screen`, `extract`; off by default, to be measured on a
+  benchmark before it is switched on). Screening: the agent's title/abstract exclusions without a second reading, in
+  batches (`AUDIT_SCREEN`), for records that may be eligible; each suspect gets the independent second reading
+  (`screening.verify_existing`, so a disagreement sends it to its full text). Extraction: the values of each item
+  across the included studies, a rows item's rows within each outcome group of the pooling plan (`AUDIT_EXTRACT`);
+  each suspect is read against its paper (`AUDIT_EXTRACT_VERIFY`): a value the paper reports is recorded as checked
+  (a resolved flag), one it does not report or does not settle is an open flag for a person with the verifier's
+  reading; no value is changed. Both calls are the stage's verifier, so data extraction now has a verifier role
+  (`models.extract.verifier`). What was read is kept in `audit:screen` and `audit:extract` (id -> version): nothing
+  is audited twice unless it changed. Run after the stage when the setting asks for it, or from the stage page
+  (Audit exclusions, Audit values: a sixth toolbar button, on every page, disabled where a stage has none); the
+  estimate counts the calls (rates `AUDIT_SCREEN_SUSPECTS`, `AUDIT_EXTRACT_SUSPECTS` are guesses until measured).
+- 22: the preview says in two sentences what an operation does and what it leaves (`impact.narrate`): what it
+  changes and what then follows (brought up to date, set aside, taken into the synthesis) with the model calls and
+  their cost, then what it keeps and why (a person decided, confirmed or edited it; the update policy; a changed
+  pooling plan). Built by rule from the engine's plan, not by a model call as 04 §7 proposed: a preview runs in the
+  page's request (no model calls there), and its numbers are the plan's own. Shown at the top of the preview dialog.
+- Tests: `test_stage_audits_look_across_a_stage_and_escalate` (offline) and
+  `test_the_preview_says_in_two_sentences_what_it_does_and_leaves` (operations); the toolbar test has six buttons.
+
 ## Chunk G · Checks
 
 | # | Check | Cost |
@@ -395,7 +428,7 @@ and sFlt-1/PlGF (cells and clinical trials) as the first outcome groups to pool.
 
 ## Order
 
-**A → B → C → D → E → F → G → H → I**; J ran alongside: J1-J6 done; what is left is under J5, "Still to do". A to E are done; F is next.
+**A → B → C → D → E → F → G → H → I**; J ran alongside: J1-J6 done; what is left is under J5, "Still to do". A to F are done; G is next (checks that cost a little: your go first).
 
 | Dependency | Why |
 |---|---|

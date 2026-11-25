@@ -43,6 +43,7 @@ function previewDialog(name, args, label){
       const v = modes ? {...p, ...modes[mode]} : p;
       const cost = (v.cost || {}).total_usd;
       box.querySelector(".card-b").innerHTML = !p.ok && p.message ? `<div class="callout warn">${esc(p.message)}</div>` : `
+      ${v.narration ? `<p style="margin:0 0 12px">${esc(v.narration)}</p>` : ""}
       ${modes ? reassessChoice(modes, mode) : ""}
       ${!(v.stages || []).length && p.message ? `<p class="small">${esc(p.message)}</p>` : ""}
       ${impactTable(v)}

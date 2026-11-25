@@ -539,7 +539,7 @@ NOT_IN_04 = {"edit.dependents_fine", "eligibility.decide_many", "feedback.clarif
              "protocol.draft", "report.render", "eligibility.decide", "update_all",
              "screen.rerun_all", "eligibility.rerun_all", "extract.rerun_all", "rob.rerun_all", "synthesis.rerun_all",
              "extract.export_rows", "extract.studies", "extract.read_figures", "synthesis.meta_analysis",
-             "synthesis.refresh_pooled", "report.manuscript", "report.inventory", "search.bibliography"}
+             "synthesis.refresh_pooled", "screen.audit", "extract.audit", "report.manuscript", "report.inventory", "search.bibliography"}
 
 
 def test_the_operations_are_the_registry():
@@ -626,14 +626,14 @@ def test_one_writer_per_run_folder(tmp_path):
 
 
 def test_every_stage_page_has_the_same_toolbar(tmp_path):
-    """The ten stage pages are built from one template: the same five buttons with the same meaning; a button a stage
+    """The ten stage pages are built from one template: the same six buttons with the same meaning; a button a stage
     does not have is disabled with its reason; rows carry the operations a person can apply."""
     from sragent.stagespec import KEYS
     from sragent.ui.stagepage import needs_you, stage_page
     ctx = reviewed(tmp_path, AWAITING)
     for k in KEYS:
         p = stage_page(ctx, k)
-        assert [b["key"] for b in p["toolbar"]] == ["run", "rerun_all", "clear", "verify", "stop"], k
+        assert [b["key"] for b in p["toolbar"]] == ["run", "rerun_all", "clear", "verify", "audit", "stop"], k
         assert all(b["enabled"] or b["reason"] for b in p["toolbar"]), k
         for row in p["items"]:
             assert {"id", "title", "stale", "notes", "actions"} <= set(row), (k, row)
@@ -792,3 +792,18 @@ def test_the_preview_lists_the_stages_a_change_reaches(tmp_path):
     assert up["extract"]["apply"] == ["1 set aside (G01)"] and not up["extract"]["update"]
     rs = {r["stage"]: r for r in ops.preview(ctx, "eligibility.recompute", {"rid": "G02"})["stages"]}
     assert "proposal" in rs["eligibility"]["apply"][0]
+
+
+def test_the_preview_says_in_two_sentences_what_it_does_and_leaves(tmp_path):
+    """The plan narrator (04 §7): the preview of an operation says, by rule from the engine's plan, what it changes and
+    what follows with the model calls and their cost, and what it leaves and why (a person's confirmation)."""
+    from sragent import ops
+    ctx = reviewed(tmp_path)
+    assert ops.run(ctx, "rob.confirm", {"rids": ["G01"]})["ok"]
+    p = ops.preview(ctx, "extract.edit_values", {"rid": "G01", "fields": {"sample_size": {"value": "99"}}})
+    n = p["narration"]
+    assert n.startswith("Applying this changes 1 extraction; then what depends on it follows:") and "model call" in n
+    assert "risk-of-bias assessment that a person decided, confirmed or edited (G01) is kept as it is" in n
+    assert ops.preview(ctx, "update_all")["narration"]
+    m = ops.preview(ctx, "rob.recompute", {"rid": "G02"})["narration"]
+    assert m.startswith("The model redoes 1 risk-of-bias assessment; its new answer is shown to you as a proposal")

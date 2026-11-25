@@ -86,6 +86,14 @@ def screen_verify(ctx, rids: list[str] | None = None) -> dict:
     return {"message": f"{r['checked']} read again: {r['outcomes']}", **r}
 
 
+@operation("screen.audit", "screen", "llm")
+def screen_audit(ctx) -> dict:
+    """Look across the agent's title/abstract exclusions for records that may be eligible; each one read again."""
+    from .. import audit
+    r = audit.screen_audit(ctx, ctx.store.get("protocol")["data"])
+    return {"message": f"{r['read']} exclusions audited, {r['suspects']} suspect(s); second reading: {r['outcomes'] or 'none'}", **r}
+
+
 # ---------------------------------------------------------------- 4 · full texts
 @operation("retrieve.run", "retrieve", "llm")
 def retrieve_run(ctx, fresh: bool = False) -> dict:
@@ -125,14 +133,6 @@ def decide_without(ctx, rids: list[str], note: str = "") -> dict:
     for rid in rids:
         state.set_pdf_request(ctx.store, rid, wanted=False)
     return {"message": f"{len(rids)} decided without another full text", "count": len(rids)}
-
-
-@operation("retrieve.process_added_files", "retrieve", "llm", reach=True)
-def process_added_files(ctx) -> dict:
-    """Read the files added to the full-text folder: screen those studies on them, re-extract included ones."""
-    from .. import sync
-    r = sync.process_pdfs(ctx)
-    return {"message": f"{len(r['processed'])} file(s) processed", **{k: r[k] for k in ("processed", "rescreened", "reextracted", "unreadable")}}
 
 
 @operation("retrieve.fetch", "retrieve", "deterministic")

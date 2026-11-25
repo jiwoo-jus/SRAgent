@@ -297,7 +297,8 @@ def test_settings_model_table_saves_cells_and_keeps_started_stages_fixed(tmp_pat
     app, lib = App(str(run)), Library(tmp_path / "configs")
     rows = {r["stage"]: r for r in app.model_rows()}
     assert list(rows)[0] == "default" and set(rows["eligibility"]["cells"]) == {"writer", "verifier"}
-    assert set(rows["extract"]["cells"]) == {"writer"} and rows["screen"]["started"] and not rows["extract"]["started"]
+    assert set(rows["protocol"]["cells"]) == {"writer"} and set(rows["extract"]["cells"]) == {"writer", "verifier"}   # the audit's second reading
+    assert rows["screen"]["started"] and not rows["extract"]["started"]
     keep = {"default.writer": {"provider": "mock", "model": "mock"}}
     r = app.save_models({**keep, "extract.writer": {"provider": "openai", "model": "gpt-6.1-sol", "reasoning_effort": "high"},
                          "rob.verifier": {"provider": "openai", "model": "gpt-6.1-sol"}}, lib)
@@ -1562,6 +1563,69 @@ def test_a_rerun_note_goes_only_to_the_call_it_targets(tmp_path):
     assert any(u.startswith("An independent") for u in prompts_seen)                 # the verifier ran, without the note
     assert noted("NOTE-EXTRACT") and all(x.startswith("Extract the following items") for x in noted("NOTE-EXTRACT"))
     assert any(u.startswith("A study passed full-text screening") for u in prompts_seen)  # the re-check ran, without it
+
+
+def test_stage_audits_look_across_a_stage_and_escalate(tmp_path):
+    """pipeline.stage_audits: after title/abstract screening the verifier looks over the agent's exclusions together and
+    each suspect gets the independent second reading; after extraction it looks over each item's values across the
+    studies and reads each doubted value against its paper (checked -> recorded; not reported -> a flag for a person).
+    What was read is kept, so nothing is audited twice; the estimate counts the calls; off by default."""
+    import re as _re
+    from sragent import audit, estimate, pipeline
+    from sragent.config import DEFAULTS
+    assert DEFAULTS["pipeline"]["stage_audits"] == []                                 # off by default
+    asked = {"screen": 0, "extract": 0, "settle": 0}
+
+    def mock(messages, mode):
+        u = messages[-1]["content"]
+        if u.startswith("Look over title/abstract exclusions"):
+            asked["screen"] += 1
+            ids = _re.findall(r"^\[([^\]]+)\]", u, _re.M)
+            return json.dumps({"suspects": [{"id": ids[0], "why": "it reports PK in people"}, {"id": "nope", "why": "x"}]})
+        if u.startswith("Look over values extracted"):
+            asked["extract"] += 1
+            ids = _re.findall(r"^\[([^\]]+)\]", u, _re.M)
+            return json.dumps({"suspects": [{"id": ids[0], "why": "a unit unlike the others"}]})
+        if u.startswith("An audit across studies doubts"):
+            asked["settle"] += 1
+            wrong = "STUDY: 1001" in u
+            return json.dumps({"verdict": "wrong" if wrong else "correct", "explanation": "as read", "evidence": ["s2"],
+                               "value": "52 ug/mL" if wrong else ""})
+        return mock_fn(messages, mode)
+    monkeypatch_mod = sys.modules[__name__]
+    saved = monkeypatch_mod.mock_fn
+    monkeypatch_mod.mock_fn = mock
+    try:
+        ctx = make_ctx(tmp_path, extra_cfg={"pipeline": {"stage_audits": ["screen", "extract"]}})
+    finally:
+        monkeypatch_mod.mock_fn = saved
+    st = ctx.store
+    pipeline.run(ctx, until="screen")
+    n = next(n for n in st.by_type("screen") if not n["data"].get("rule") and n["data"]["decision"] != "exclude"
+             and n["id"] != "screen:1001")
+    st.write(n["id"], "screen", {**n["data"], "decision": "exclude", "because": ["I2"]}, depends_on=n["depends_on"])
+    before = asked["screen"]
+    pipeline.run(ctx, until="screen")                                                   # a new agent exclusion to audit
+    assert asked["screen"] == before + 1
+    found = st.get("audit:screen")["data"]["runs"][-1]["suspects"]
+    assert len(found) == 1 and found[0]["why"] == "it reports PK in people" and found[0]["outcome"]
+    assert st.get(f"screen:{found[0]['id']}")["data"]["screen_verify"]                  # read again by the verifier
+    assert audit.screen_todo(st) == []
+    pipeline.run(ctx, until="screen")
+    assert asked["screen"] == before + 1                                                # nothing audited twice
+    pipeline.run(ctx, until="extract")
+    assert asked["extract"] >= 1 and asked["settle"] >= 1
+    flags = [(n["id"], f) for n in st.by_type("extraction") for f in n["flags"] if f["source"] == audit.SOURCE]
+    assert flags and all(f["status"] == ("open" if nid == "ext:1001" else "resolved") for nid, f in flags)
+    assert any("The paper reports: 52 ug/mL" in f["text"] for nid, f in flags if nid == "ext:1001")
+    n_settle = asked["settle"]
+    audit.extract_audit(ctx)
+    assert asked["settle"] == n_settle and audit.extract_todo(st) == []
+    assert not estimate.remaining_calls(ctx, None, "extract").get("extract_audit")
+    st.write("ext:1001", "extraction", {**st.get("ext:1001")["data"], "read_mode": "again"}, depends_on=st.get("ext:1001")["depends_on"])
+    assert audit.extract_todo(st) == ["1001"]                                          # changed: audited again next time
+    c = estimate.remaining_calls(ctx, None, "extract")
+    assert c["extract_audit"] >= 1 and c["extract_audit_verify"] >= 1
 
 
 def test_extraction_doubt_is_settled_by_a_second_agent(tmp_path):

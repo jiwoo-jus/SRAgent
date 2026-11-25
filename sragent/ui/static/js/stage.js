@@ -1,5 +1,5 @@
 /* One page per stage (docs/refactor/04-refactor-plan.md §5.1): the same template for all ten, from GET /api/stage.
-   Header (status, models, spent) · the five-button toolbar · decisions waiting for you · inputs and dependents ·
+   Header (status, models, spent) · the six-button toolbar · decisions waiting for you · inputs and dependents ·
    the items table (every output of the stage, with what a person can do to it) · this stage's jobs.
    Every change goes through runOp() (ops.js): previewed first when it reaches other outputs. */
 const STG = {key: null, d: null, filter: "all", q: "", loading: false, sel: new Set()};
@@ -169,7 +169,7 @@ function renderStage(){
       <td style="white-space:nowrap">${(r.actions || []).map((a, j) => `<button class="btn sm" onclick="rowAction(${r._i},${j})">${esc(a.label)}</button>`).join(" ")}</td></tr>`).join("")
   }</tbody></table></div>${rows.length > 400 ? `<p class="small mut">Showing 400 of ${rows.length}; filter to see the rest.</p>` : ""}` : `<div class="empty"><b>Nothing here yet</b>${d.status === "not started" ? "This stage has not run." : ""}</div>`;
   const io = `<div class="grid2">
-    <div class="card"><div class="card-h"><h2>Inputs</h2></div><div class="card-b small">${d.inputs.length ? d.inputs.map(x => `<div>${esc(x.input)} <span class="mut">· used by ${x.outputs}</span>${x.out_of_date ? ` · ${badge(x.out_of_date + " out of date", "warn")}` : ""}</div>`).join("") : `<span class="mut">none yet</span>`}</div></div>
+    <div class="card"><div class="card-h"><h2>Inputs</h2></div><div class="card-b small">${d.inputs.length ? d.inputs.map(x => `<div title="${esc(x.input)}">${esc(x.label)} <span class="mut">· read by ${x.outputs} of this stage's outputs</span>${x.out_of_date ? ` · ${badge(x.out_of_date + " out of date", "warn")}` : ""}</div>`).join("") : `<span class="mut">none yet</span>`}</div></div>
     <div class="card"><div class="card-h"><h2>Used by</h2></div><div class="card-b small">${Object.keys(d.dependents).length ? Object.entries(d.dependents).map(([t, n]) => `<div>${esc(t)} <span class="mut">· ${n}</span></div>`).join("") : `<span class="mut">nothing yet</span>`}</div></div></div>`;
   const decisions = stageDecisions(d.key);
   const jobs = (d.jobs || []).length ? `<div class="card"><div class="card-h"><h2>Jobs of this stage</h2></div><div class="card-b small">${d.jobs.map(j => `<div>${esc(j.label || j.action)} · ${badge(j.status, tone(j.status))}${j.usd ? ` · ${usd(j.usd)}` : ""}</div>`).join("")}</div></div>` : "";
@@ -178,13 +178,15 @@ function renderStage(){
   const figs = fg && (fg.rows || fg.no_pdf) ? `<div class="row" style="gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap">
       <button class="btn sm" ${fg.rows ? "" : "disabled"} onclick="runOp('extract.read_figures', {}, 'Read the values of figure-only results')">${ic("play", "sm")} Read figures (${fg.rows} rows)</button>
       <span class="small mut">${fg.rows ? `${fg.rows} results in ${fg.studies} studies are shown only in a figure (${fg.figures} figures); their values are estimated from the page image and marked as estimates.` : "No figure-only results left to read."}
+      ${fg.read_before ? ` <b>${fg.read_before} of these studies had their figures read before</b>; a re-extraction (a new full text, say) replaced those rows, so the pooled results lack them until the figures are read again <span title="${esc((fg.read_before_ids || []).join(", "))}" style="text-decoration:underline dotted;cursor:help">which</span>.` : ""}
       ${fg.no_pdf ? ` ${fg.no_pdf} more studies have such results but no PDF (text from PubMed Central): add <code>&lt;id&gt;.pdf</code> to the full-text folder <span title="${esc((fg.no_pdf_ids || []).join(", "))}" style="text-decoration:underline dotted;cursor:help">which</span>.` : ""}</span></div>` : "";
   el.innerHTML = `<div class="card"><div class="card-b"><div class="small mut" style="margin-bottom:10px">${models}</div>${stageToolbar(d)}${dl ? `<div class="row" style="gap:8px;margin-top:10px">${dl}</div>` : ""}${figs}</div></div>
     ${metaCard((d.extras || {}).meta)}
-    ${decisions ? `<div class="grp">${grpHead("Needs you", d.counts.needs_you || null, "The decisions of this stage that wait for a person.")}${decisions}</div>` : ""}
+    ${decisions ? `<div class="grp">${d.counts.needs_you ? grpHead("Needs you", d.counts.needs_you, "The decisions of this stage that wait for a person.")
+                                                      : grpHead("Decisions", null, "What this stage settled; nothing here waits for a person.")}${decisions}</div>` : ""}
     ${io}
-    <div class="card"><div class="card-h"><h2>Items</h2><span class="grow"></span><input class="inp sm" placeholder="Filter…" value="${esc(STG.q)}" oninput="STG.q=this.value;STG.sel=new Set();renderStage()" style="max-width:220px"></div>
-      <div class="card-b"><div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${chips.map(([v, l, n]) => `<button class="btn sm ${STG.filter === v ? "primary" : "ghost"}" onclick="STG.filter='${esc(v)}';STG.sel=new Set();renderStage()">${esc(l)} <span class="cnt">${n}</span></button>`).join("")}</div>${bulkBar(d)}${table}</div></div>
+    ${d.items.length || d.status === "not started" ? `<div class="card"><div class="card-h"><h2>Items</h2><span class="grow"></span><input class="inp sm" placeholder="Filter…" value="${esc(STG.q)}" oninput="STG.q=this.value;STG.sel=new Set();renderStage()" style="max-width:220px"></div>
+      <div class="card-b"><div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${chips.map(([v, l, n]) => `<button class="btn sm ${STG.filter === v ? "primary" : "ghost"}" onclick="STG.filter='${esc(v)}';STG.sel=new Set();renderStage()">${esc(l)} <span class="cnt">${n}</span></button>`).join("")}</div>${bulkBar(d)}${table}</div></div>` : ""}
     ${jobs}`;
   const want = new URLSearchParams(location.hash.split("?")[1] || "").get("rid");
   if (want) { const r = document.getElementById("row-" + want); if (r) { r.classList.add("hl"); r.scrollIntoView({block: "center"}); } }

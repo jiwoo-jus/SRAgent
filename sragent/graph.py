@@ -42,7 +42,7 @@ TYPES: dict[str, dict] = {
     "eligibility": {"depends": ["screen:<rid>", "ft:<rid>?", "protocol", "crit:*?", "cfg:fulltext_unclear?"], "update": "assess"},
     "extraction": {"depends": ["elig:<rid>", "ft:<rid>|rec:<rid>", "field:*?", "cfg:question"], "update": "recompute"},
     "rob":        {"depends": ["ext:<rid>", "ft:<rid>|rec:<rid>", "dom:*?", "cfg:rob_tool"], "update": "recompute"},
-    "synthesis":  {"depends": ["ext:*?", "rob:*?", "cfg:question"], "update": "revise"},
+    "synthesis":  {"depends": ["ext:*?", "rob:*?", "cfg:question", "cfg:meta_analysis?"], "update": "revise"},
     "report":     {"depends": ["syn:*?"], "update": "render"},
     # review state that lived in store.meta (state.py)
     "approval":   {"depends": ["protocol"], "update": "person"},            # stale: the protocol changed since approval
@@ -52,6 +52,7 @@ TYPES: dict[str, dict] = {
     "snowball":   {"depends": ["cohort"], "update": "derive"},
     "pdf_request": {"depends": ["rec:<rid>"], "update": "person"},
     "rules_run":  {"depends": ["cfg:screening_rules?"], "update": "derive"},
+    "audit":      {"depends": [], "update": "derived"},                     # what a stage audit has read (audit.py)
 }
 # How to read "depends": an id is required as written; <rid> is the node's own study; `a|b` is one of them; `x:*` any
 # number of nodes with that prefix (at least one; `x:*?` also none); a trailing `?` makes any edge optional.
@@ -93,6 +94,7 @@ def settings_from_config(cfg: dict) -> dict[str, dict]:
         "cfg:human_mode": {"value": p.get("human_mode")},
         "cfg:fulltext_unclear": {"value": p.get("fulltext_unclear")},
         "cfg:rob_tool": {"value": topic.get("rob_tool_name", "")},
+        "cfg:meta_analysis": {"value": topic.get("meta_analysis")},   # the pooling plan: groups, rows, columns
     }
     for f in topic.get("extraction_fields") or []:
         if isinstance(f, dict) and f.get("name"):
@@ -166,6 +168,12 @@ def _record_content(d: dict):
     return {k: d.get(k) for k in ("title", "abstract", "pub_types", "doi", "pmcid", "year", "authors")}
 
 
+def _protocol_content(d: dict):
+    """The protocol as every reader without a pair of its own reads it: all of it but the names of its any_of
+    groups, which are labels for people (naming a group changes no criterion)."""
+    return {k: v for k, v in d.items() if k != "groups"}
+
+
 def _rob_ratings(d: dict):
     return d.get("overall"), [(x.get("domain"), x.get("judgment")) for x in d.get("domains") or []]   # rob.rob_text
 
@@ -196,7 +204,7 @@ def data_at(node: dict, version: int) -> dict | None:
 
 
 def _read_part_changed(n: dict, d: dict, seen: int) -> bool:
-    part = READS.get((n["type"], d["type"]))
+    part = READS.get((n["type"], d["type"])) or (_protocol_content if d["type"] == "protocol" else None)
     old = data_at(d, seen) if part else None
     if old is None:
         return True

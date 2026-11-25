@@ -107,3 +107,63 @@ def table(ctx, live, after=None, changed: list[str] = (), items: list[dict] = ()
             rows[key]["apply" if apply_items else "update"] += _grouped(its)
             rows[key]["usd"] = round(_cost(ctx, its).get("total_usd") or 0.0, 4)
     return [r for r in rows.values() if r["apply"] or r["update"]]
+
+
+# ---------------------------------------------------------------- the plan in two sentences (the preview's narrator)
+NOUNS = {"screen": "title/abstract decision", "eligibility": "full-text decision", "extraction": "extraction",
+         "rob": "risk-of-bias assessment", "synthesis": "synthesis statement", "fulltext": "full text",
+         "protocol": "protocol", "criterion": "criterion", "search": "search", "record": "record"}
+
+
+def _counted(types: list[str]) -> str:
+    """'2 extractions, 1 synthesis statement' (most first)."""
+    from collections import Counter
+    def noun(t, k):
+        w = NOUNS.get(t, t.replace("_", " "))
+        return w if k == 1 else (w[:-1] + "ies" if w.endswith("y") else w + "s")
+    parts = [f"{k} {noun(t, k)}" for t, k in Counter(types).most_common()]
+    return ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1] if parts else ""
+
+
+def narrate(st, changed: list[str], items: list[dict], cost: dict, model_op: bool = False, update_all: bool = False) -> str:
+    """The preview in two sentences, by rule from the engine's plan (no model call: it runs in the page's request, and
+    its numbers are the plan's): what the operation changes and what then follows, with the model calls and their
+    cost; then what it leaves as it is, and why (a person decided, confirmed or edited it; a policy or a changed
+    pooling plan leaves it to a person)."""
+    work = [i for i in items if i["action"] not in ("kept", "current", "render")]
+    kept = [i for i in items if i["action"] == "kept"]
+    calls = sum(r.get("calls", 0) for r in (cost or {}).get("rows") or [])
+    usd = (cost or {}).get("total_usd") or 0.0
+    money = f" ({calls} model call{'s' if calls != 1 else ''}, about ${usd:.2f})" if calls else " (no model calls)"
+    take_in = sum(1 for i in work if i["node"].startswith("syn:+"))
+    types = [i["type"] for i in work if not i["node"].startswith("syn:+") and i["action"] != "retire"]
+    gone = [i["type"] for i in work if i["action"] == "retire"]
+    follow = "; ".join(x for x in (
+        _counted(types) and f"{_counted(types)} brought up to date",
+        gone and f"{_counted(gone)} set aside",
+        take_in and f"{take_in} new {'study' if take_in == 1 else 'studies'} taken into the synthesis") if x)
+    if update_all:
+        first = f"The update does this: {follow}{money}." if work else "There is nothing the update can do now."
+    else:
+        types_changed = [(st.get(n) or {}).get("type", n.split(":", 1)[0]) for n in changed]
+        what = _counted([x for x in types_changed if x in NOUNS]) or "nothing a reader sees"   # not the review's own state
+        first = (f"The model redoes {what}; its new answer is shown to you as a proposal to accept or reject"
+                 if model_op else f"Applying this changes {what}")
+        first += (f"; then what depends on it follows: {follow}{money}." if work
+                  else f"; nothing else becomes out of date{'' if model_op else money}.")
+    pinned = [i for i in kept if i.get("pinned")]
+    others = [i for i in kept if not i.get("pinned")]
+    if not kept:
+        return first + " Nothing a person decided, confirmed or edited is changed."
+    why = []
+    if pinned:
+        why.append(f"{_counted([i['type'] for i in pinned])} that a person decided, confirmed or edited "
+                   f"({', '.join(sorted({_short(i['node']) for i in pinned})[:6])}) "
+                   + ("is kept as it is" if len(pinned) == 1 else "are kept as they are"))
+    if others:
+        reasons = sorted({"the pooling plan changed (write the synthesis again)" if any("pooling plan changed" in str(w) for w in i["why"])
+                          else f"the update policy says {i['policy']}" if i.get("policy") else "re-planning is a person's call"
+                          for i in others})
+        why.append(f"{_counted([i['type'] for i in others])} {'is' if len(others) == 1 else 'are'} left to you because "
+                   + "; ".join(reasons))
+    return first + " It leaves the rest: " + "; ".join(why) + "."

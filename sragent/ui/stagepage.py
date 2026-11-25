@@ -2,8 +2,9 @@
 
 stage_page(ctx, key) ->
   header     key, label, order, status (not started | done | out of date | needs you), counts, models, spent
-  toolbar    the five buttons with the same meaning on every stage: run pending, re-run all (fresh), clear, verify,
-             stop; each {op, label, enabled, reason, count, preview}; a disabled one says why
+  toolbar    the six buttons with the same meaning on every stage: run pending, re-run all (fresh), clear, verify,
+             audit (screening and extraction: audit.py), stop; each {op, label, enabled, reason, count, preview}; a
+             disabled one says why
   inputs     what the stage's outputs depend on, and how many are out of date because of each
   dependents the stages that use this one's outputs
   items      one row per output (study, criterion, statement, ...): what it says, who decided, out of date or not,
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 
-from .. import attention, graph, selection, stagespec, state
+from .. import attention, graph, provenance, selection, stagespec, state
 from ..ops.stage import CLEARABLE, NOT_CLEARABLE
 from ..store import record_of
 
@@ -24,6 +25,7 @@ RUN_OP = {"protocol": "protocol.draft", "search": "search.run", "screen": "scree
           "synthesis": "synthesis.write", "report": "report.render"}
 VERIFY_OP = {"screen": ("screen.verify", "Verify exclusions"), "eligibility": ("eligibility.verify", "Verify undecided"),
              "rob": ("rob.verify", "Verify flagged")}
+AUDIT_OP = {"screen": ("screen.audit", "Audit exclusions"), "extract": ("extract.audit", "Audit values")}
 TYPES = {"protocol": ("protocol", "criterion", "approval"), "search": ("strategy", "search"), "screen": ("screen",),
          "retrieve": ("fulltext", "pdf_request"), "eligibility": ("eligibility",), "snowball": ("snowball",),
          "extract": ("extraction",), "rob": ("rob",), "synthesis": ("synthesis", "synthesis_scope"), "report": ("report",)}
@@ -67,13 +69,15 @@ def _items(ctx, key: str, derived: dict) -> list[dict]:
     rows = []
     if key == "protocol":
         appr = state.approval(st)
+        agent_only = provenance.mode(ctx) == "agent_only"     # nobody approves: the protocol is used as drafted
         for n in st.by_type("criterion"):
             c = n["data"]
             rows.append({"id": n["id"], "rid": "", "title": c.get("text", ""), "status": n["status"], "decision": c.get("type"),
                          "by": c.get("stage", "title_abstract"), "stale": [], "notes": [], "actions": []})
-        rows.insert(0, {"id": "approval:protocol", "rid": "", "title": "Protocol approval", "decision": "approved" if appr else "not approved",
+        rows.insert(0, {"id": "approval:protocol", "rid": "", "title": "Protocol approval",
+                        "decision": "approved" if appr else "used as drafted (agent-only)" if agent_only else "not approved",
                         "by": "person" if appr else "", "stale": [], "notes": [], "status": "active",
-                        "actions": [] if appr else [{"op": "protocol.approve", "args": {}, "label": "Approve"}]})
+                        "actions": [] if appr or agent_only else [{"op": "protocol.approve", "args": {}, "label": "Approve"}]})
     elif key == "search":
         m = state.strategy(st)
         for v in m.get("variants") or []:
@@ -152,8 +156,15 @@ def _items(ctx, key: str, derived: dict) -> list[dict]:
     elif key == "report":
         r = st.get("report")
         if r:
-            rows.append({"id": "report", "rid": "", "title": "report.md, report_evidence.html", "decision": f"version {r['version']}",
-                         "by": "", "stale": [f"{x['dep']} {x['why']}" for x in graph.stale_reasons(st, "report")], "notes": [], "actions": []})
+            import time
+            rd = ctx.run_dir
+            files = ["report.md", "report_evidence.html"] + (["report_parts/"] if (rd / "report_parts").is_dir() else []) + \
+                    (["manuscript.html"] if (rd / "manuscript.html").exists() else [])
+            stale = [f"{x['dep']} {x['why']}" for x in graph.stale_reasons(st, "report")]
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["updated"])) if r.get("updated") else ""
+            rows.append({"id": "report", "rid": "", "title": "The report: " + ", ".join(files),
+                         "decision": ("out of date" if stale else "current") + (f" · written {when}" if when else ""),
+                         "by": "", "stale": stale, "notes": [], "actions": []})
     return rows
 
 
@@ -230,18 +241,25 @@ def stage_page(ctx, key: str, job: dict | None = None, jobs: list[dict] | None =
         vreason = "" if n else "nothing left for the verifier to read"
     tb.append({"key": "verify", "label": v[1] if v else "Verify", "op": v[0] if v else None, "args": vargs,
                "enabled": bool(v) and spec.started(st) and not running and not vreason, "reason": vreason, "preview": False})
+    # a look across the stage's outputs (audit.py; suspects read again by the verifier): screening and extraction
+    from .. import audit
+    a = AUDIT_OP.get(key)
+    left = len(audit.screen_todo(st) if key == "screen" else audit.extract_todo(st)) if a else 0
+    tb.append({"key": "audit", "label": a[1] if a else "Audit", "op": a[0] if a else None, "args": {},
+               "enabled": bool(a) and spec.started(st) and not running and bool(left),
+               "reason": "" if left else "nothing new to audit" if a else "this stage has no audit", "preview": False})
     tb.append({"key": "stop", "label": "Stop", "op": None, "args": {}, "enabled": running, "reason": "" if running else "nothing running",
                "preview": False})
     # inputs: what this stage's outputs depend on, with how many are out of date because of each
     own = [n for t in TYPES[key] for n in st.by_type(t, active_only=True)]
     dep_count, dep_stale = Counter(), Counter()
+    group = lambda d: d if d.startswith("cfg:") else d.split(":", 1)[0] + (":*" if ":" in d else "")   # settings one by one
     for n in own:
         for d in n["depends_on"]:
-            k = d.split(":", 1)[0] + (":*" if ":" in d else "")
-            dep_count[k] += 1
+            dep_count[group(d)] += 1
         for r in graph.stale_reasons(st, n["id"]):
-            dep_stale[r["dep"].split(":", 1)[0] + (":*" if ":" in r["dep"] else "")] += 1
-    inputs = [{"input": k, "outputs": c, "out_of_date": dep_stale.get(k, 0)} for k, c in sorted(dep_count.items())]
+            dep_stale[group(r["dep"])] += 1
+    inputs = [{"input": k, "label": input_label(k), "outputs": c, "out_of_date": dep_stale.get(k, 0)} for k, c in sorted(dep_count.items())]
     down = Counter()
     for n in own:
         for c in st.children(n["id"]):
@@ -263,6 +281,21 @@ def stage_page(ctx, key: str, job: dict | None = None, jobs: list[dict] | None =
             "jobs": [j for j in (jobs or []) if _job_stage(j) == key][:20]}
 
 
+INPUT_LABELS = {"protocol": "The protocol", "crit:*": "The eligibility criteria", "rec:*": "The records (title, abstract)",
+                "search": "The search", "strategy": "The search strategy", "ft:*": "The full texts",
+                "screen:*": "The title/abstract decisions", "elig:*": "The full-text decisions",
+                "field:*": "The data items", "dom:*": "The quality domains", "ext:*": "The data extractions",
+                "rob:*": "The risk-of-bias assessments", "syn:*": "The synthesis statements", "cohort": "The included studies",
+                "synthesis_scope": "The studies the synthesis covers", "approval:*": "The protocol approval"}
+
+
+def input_label(k: str) -> str:
+    """An input of a stage's outputs in plain words (k: a node id, or a prefix with :*; settings are named one by one)."""
+    if k.startswith("cfg:"):
+        return f"The setting {k[4:].replace('_', ' ')}"
+    return INPUT_LABELS.get(k, k)
+
+
 def _extras(ctx, key: str) -> dict:
     """What a review with rows items adds to a stage page (no model calls): on Data extraction the figure-only rows
     still to read; on Synthesis the pooled results (sragent/meta.py), computed from the current rows."""
@@ -272,7 +305,8 @@ def _extras(ctx, key: str) -> dict:
         return {}
     if key == "extract":
         p = figures.pending(ctx)
-        return {"figures": {**p, "no_pdf": len(p["no_pdf"]), "no_pdf_ids": p["no_pdf"][:40]}}
+        return {"figures": {**p, "no_pdf": len(p["no_pdf"]), "no_pdf_ids": p["no_pdf"][:40],
+                            "read_before": len(p["read_before"]), "read_before_ids": p["read_before"][:40]}}
     if key == "synthesis" and meta.plan_of(ctx.topic):
         try:
             res = meta.analyse(ctx)
@@ -306,7 +340,7 @@ def _downloads(ctx, key: str) -> list[dict]:
 def _job_stage(j: dict) -> str | None:
     if j.get("action") == "op":
         return j.get("op", "").split(".")[0]
-    return {"pdfs": "retrieve", "sync": "synthesis", "reassess_rob": "rob"}.get(j.get("action"))
+    return {"sync": "synthesis", "reassess_rob": "rob"}.get(j.get("action"))
 
 
 STEP_TO_STAGE = {"feedback": "review"}

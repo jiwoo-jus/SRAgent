@@ -3,7 +3,7 @@ skips finished work, and can be left out with `pipeline.skip_stages`. `sragent r
 after that stage; the order is the registry's order."""
 from __future__ import annotations
 
-from . import stagespec
+from . import audit, stagespec
 from . import state as review_state
 from .context import Ctx
 from .stages import extraction, fulltext, planning, report, rob, screening, search, synthesis
@@ -32,6 +32,8 @@ def _screen(ctx, state):
             cs = engine.execute(ctx, {"id": "pipeline_screen", "changes": []}, tag="pipeline", render=False, max_rounds=1)
             ctx.log(f"[screen] protocol changed since screening: {p['summary']}; "
                     f"{len([c for c in cs['changes'] if c['node'].startswith('screen:')])} decisions re-derived")
+    if audit.wanted(ctx, "screen"):          # pipeline.stage_audits: exclusions that may be eligible, read again
+        audit.screen_audit(ctx, state["protocol"])
 
 
 def _retrieve(ctx, state):
@@ -53,6 +55,8 @@ def _snowball(ctx, state):
 def _extract(ctx, state):
     with ctx.at("extract"):
         state["changed"] += extraction.extract_all(ctx)
+    if audit.wanted(ctx, "extract"):         # pipeline.stage_audits: values unlike the others, read against the paper
+        audit.extract_audit(ctx)
 
 
 def _rob(ctx, state):
@@ -65,7 +69,7 @@ def _synthesis(ctx, state):
     considered = set(review_state.considered(st) or [])
     human_edited = any(n["data"].get("edited") for n in st.by_type("synthesis", active_only=True))
     if human_edited and (state["changed"] or considered != set(st.included_ids())):
-        ctx.log("[pipeline] the synthesis has human edits; it is not re-written (use 'Update outputs' in the To-do list)")
+        ctx.log("[pipeline] the synthesis has human edits; it is not re-written (use 'Update outputs' on the Synthesis page)")
     elif not st.by_type("synthesis", active_only=True):
         with ctx.at("synthesis"):
             synthesis.synthesize(ctx)
@@ -97,7 +101,7 @@ def enabled(ctx: Ctx) -> list[str]:
 
 
 def _waiting_for_search(ctx: Ctx) -> bool:
-    """pipeline.confirm_search: the search runs only with a query the review team confirmed (To-do list: the agent's
+    """pipeline.confirm_search: the search runs only with a query the review team confirmed (Search page: the agent's
     query, alternatives with their PubMed counts, changes asked in plain words). Once the search exists, nothing waits."""
     st = ctx.store
     if not ctx.cfg["pipeline"].get("confirm_search") or st.get("search"):
@@ -105,8 +109,8 @@ def _waiting_for_search(ctx: Ctx) -> bool:
     if review_state.confirmed_query(st):
         return False
     ctx.save()
-    ctx.log("[pipeline] the search waits for a confirmed query (pipeline.confirm_search): choose or write one in the "
-            "To-do list (Search strategy), then run again.")
+    ctx.log("[pipeline] the search waits for a confirmed query (pipeline.confirm_search): choose or write one on the "
+            "Search page (Search strategy), then run again.")
     return True
 
 

@@ -114,6 +114,15 @@ SETTINGS: tuple[Setting, ...] = (
     S("pipeline.repair_synthesis", True, "bool", "checks", "Repair faulted statements",
       "One repair round: a statement the check faulted is narrowed to what the data show, checked again, and retired "
       "if still unsupported."),
+    S("pipeline.stage_audits", [], "multi", "checks", "Stage audits",
+      "After these stages the verifier looks across their outputs for the ones that look wrong together (screen: "
+      "exclusions that may be eligible; extract: values unlike the others), and reads each suspect again.",
+      "screen: the agent's title/abstract exclusions in batches; each suspect gets the independent second reading of "
+      "screening, and a disagreement sends the record to its full text. extract: the values of each item across the "
+      "studies (rows by outcome group); each suspect is read against its paper, a value the paper reports is recorded "
+      "as checked, one it does not is a flag for you. No value is changed. Records and extractions are audited again "
+      "only when they changed. Off by default: measure it on a benchmark first.",
+      choices=("screen", "extract")),
     S("pipeline.validate_terms", True, "bool", "checks", "Check drug and disease terms",
       "Drug and disease terms are looked up in RxNorm, PubChem, ChEMBL and MONDO; the result is a marker beside the "
       "value."),

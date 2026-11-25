@@ -153,16 +153,12 @@ def preview(ctx, name: str, args: dict | None = None) -> dict:
         for i in items:
             if i["action"] != "kept":
                 by_type.setdefault(i["type"], []).append(i["node"])
+        cost = engine._cost(ctx, items)
         return {"op": name, "kind": op.kind, "runs_as_job": True, "ok": True, "changes": [], "items": items,
-                "summary": engine._summary(items), "cost": engine._cost(ctx, items), "reach": {t: sorted(v) for t, v in by_type.items()},
+                "narration": impact.narrate(st, [], items, cost, update_all=True),
+                "summary": engine._summary(items), "cost": cost, "reach": {t: sorted(v) for t, v in by_type.items()},
                 "kept": [i["node"] for i in items if i["action"] == "kept"], "lines": engine.describe({"items": items})[:30],
                 "stages": impact.table(ctx, st, items=items, apply_items=True)}
-    if name == "retrieve.process_added_files":
-        from ..stages.fulltext import new_local_files
-        files = new_local_files(ctx)
-        return {"op": name, "kind": op.kind, "runs_as_job": True, "ok": True, "changes": [f"ft:{r}" for r in files],
-                "items": [], "summary": {}, "cost": {}, "reach": {}, "kept": [], "lines": [], "stages": [],
-                "message": f"{len(files)} new or changed file(s): {', '.join(files[:20])}" if files else "no new files in the full-text folder"}
     if op.kind == "llm" and not name.endswith(".rerun_all"):
         rid = args.get("rid")
         target = args.get("target") if name == "feedback" else None
@@ -176,6 +172,7 @@ def preview(ctx, name: str, args: dict | None = None) -> dict:
                                               (f"elig:{rid}" if st.get(f"elig:{rid}") else f"screen:{rid}") if rid else None)
         pv = engine.preview(ctx, node) if node else {"items": [], "summary": {}, "cost": {}, "reach": {}, "lines": []}
         return {"op": name, "kind": op.kind, "runs_as_job": True, "changes": [node] if node else [], **pv,
+                "narration": impact.narrate(st, [node] if node else [], pv["items"], pv.get("cost") or {}, model_op=True),
                 "stages": impact.table(ctx, st, changed=[node] if node else [], items=pv["items"],
                                        apply_note="the model's new answer, shown to you as a proposal to accept or reject")}
     with tempfile.TemporaryDirectory() as tmp:
@@ -203,13 +200,16 @@ def preview(ctx, name: str, args: dict | None = None) -> dict:
             reads = {m: sum(i["action"] == "recompute" and i["type"] in ("screen", "eligibility") for i in its) for m, its in by_mode.items()}
             if reads["all"] != reads["needed"]:
                 modes = {"selected": ctx.cfg["pipeline"]["reassess_excluded"],
-                         **{m: {"reads": reads[m], "cost": engine._cost(ctx, its), "stages": impact.table(ctx, st, sb_store, changed, its)}
+                         **{m: {"reads": reads[m], "cost": engine._cost(ctx, its), "stages": impact.table(ctx, st, sb_store, changed, its),
+                                "narration": impact.narrate(sb_store, changed, its, engine._cost(ctx, its))}
                             for m, its in by_mode.items()}}
     by_type: dict[str, list] = {}
     for i in new:
         by_type.setdefault(i["type"], []).append(i["node"])
+    cost = engine._cost(ctx, new)
     return {"op": name, "kind": op.kind, "runs_as_job": op.kind == "llm", "ok": res.get("ok", True), "message": res.get("message", ""),
             "changes": changed, "stages": stages, "items": new, "summary": engine._summary(new),
-            "cost": engine._cost(ctx, new), "reach": {t: sorted(v) for t, v in by_type.items()},
+            "narration": impact.narrate(sb_store, changed, new, cost),
+            "cost": cost, "reach": {t: sorted(v) for t, v in by_type.items()},
             "kept": [i["node"] for i in new if i["action"] == "kept"], "lines": engine.describe({"items": new})[:30],
             **({"reassess_excluded": modes} if modes else {})}

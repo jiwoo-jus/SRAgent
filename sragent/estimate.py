@@ -24,6 +24,9 @@ DEFAULTS = {
     "screen_full_text": (2500, 300, 1200),
     "screen_verify": (2600, 200, 900),
     "eligibility_verify": (6500, 250, 1000),  # an eligibility doubt raised at extraction, read as the extraction read it
+    "screen_audit": (9000, 300, 1200),        # a batch of title/abstract exclusions looked over together (audit.py)
+    "extract_audit": (9000, 300, 1200),       # the values of one item across studies
+    "extract_audit_verify": (6500, 250, 1000),  # a doubted value read against its paper
     "extract": (6000, 750, 1500),
     "extract_figures": (7000, 450, 900),      # one page image and a figure's rows (aspirin review: 7,081 in, 455 out)
     "rob": (6000, 600, 2000),
@@ -39,7 +42,8 @@ ROW_CELL = {"plan": ("protocol", "writer"), "search": ("search", "writer"), "scr
             "screen_full_text": ("eligibility", "writer"), "extract": ("extract", "writer"), "extract_figures": ("extract", "writer"), "rob": ("rob", "writer"),
             "synthesis": ("synthesis", "writer"), "synthesis_repair": ("synthesis", "writer"),
             "synthesis_verify": ("synthesis", "verifier"), "screen_verify": ("eligibility", "verifier"),
-            "eligibility_verify": ("eligibility", "verifier"),
+            "eligibility_verify": ("eligibility", "verifier"), "screen_audit": ("screen", "verifier"),
+            "extract_audit": ("extract", "verifier"), "extract_audit_verify": ("extract", "verifier"),
             "rob_verify": ("rob", "verifier"), "feedback": ("feedback", "writer"), "synthesis_integrate": ("feedback", "writer")}
 ROB_FLAG_RATE = 1.0     # share of risk-of-bias drafts with a reason for a second look (aspirin review, Haiku: 40 of 40 had the agent's own doubts)
 FORWARD_RATE = 0.56     # share of records forwarded past title/abstract (v2)
@@ -49,6 +53,8 @@ CONFLICT_RATE = 0.17    # share of full-text decisions the screener's overall an
 SNOWBALL_PER_SEED = 6   # candidates citation chasing adds per included study (64/13 and 115/15 in the benchmark runs)
 N_STATEMENTS = 8        # statements per synthesis (the prompt asks for 5 to 10)
 RECHECK_RATE = 0.15     # share of extractions that raise an eligibility doubt the verifier reads (3/19 in the v2 run)
+AUDIT_SCREEN_SUSPECTS = 0.05   # share of audited title/abstract exclusions the audit doubts (a guess until measured)
+AUDIT_EXTRACT_SUSPECTS = 0.3   # doubted values per audited study (a guess until measured)
 REPAIR_RATE = 0.9       # share of statements the self-check faults and the repair round rewrites (8/10 in the v2 run; 48/54
                         #   on the aspirin review, where every faulted statement cost one rewrite by the synthesis writer and one more check)
 STATEMENTS_PER_GROUP = 2  # a review with a meta-analysis plan: statements per pooled group (aspirin review: 54 from 26 + 1 calls)
@@ -92,7 +98,7 @@ def sizes(ctx) -> dict:
     paper = lambda cap: int(statistics.mean(min(x, cap) for x in lens) / PAPER_CHARS_PER_TOKEN) + 1500
     out = {"extract": paper(int(p.get("context_chars", 60000))), "screen_full_text": paper(int(p.get("fulltext_screen_chars", 15000)))}
     out.update(rob=out["extract"], rob_verify=out["extract"] + 800, screen_verify=out["screen_full_text"] + 300,
-               eligibility_verify=out["extract"] + 600)
+               eligibility_verify=out["extract"] + 600, extract_audit_verify=out["extract"] + 600)
     exts = [len(json.dumps(n["data"].get("fields") or {}, default=str)) for n in st.by_type("extraction", active_only=True)]
     if exts:     # a statement's check and repair read the extracted data of every study it cites (up to 6, more when pooled)
         per_study = statistics.mean(exts) / CHARS_PER_TOKEN
@@ -209,6 +215,19 @@ def remaining_calls(ctx, max_records: int | None, until: str = "report") -> dict
         calls["rob"] = sum(1 for r in inc if not st.get(f"rob:{r}")) + n_inc_future
         if (ctx.cfg["pipeline"].get("verify_rob") or "off") == "flagged":
             calls["rob_verify"] = math.ceil(calls["rob"] * ROB_FLAG_RATE)
+    audits = ctx.cfg["pipeline"].get("stage_audits") or []
+    if "screen" in audits and "screen" in order:     # the exclusions in batches, each suspect read again
+        from . import audit
+        n_ex = len(audit.screen_todo(st)) + int(calls.get("screen_title_abstract", 0) * (1 - FORWARD_RATE))
+        calls["screen_audit"] = math.ceil(n_ex * 650 / audit.MAX_CHARS)
+        calls["screen_verify"] = calls.get("screen_verify", 0) + math.ceil(n_ex * AUDIT_SCREEN_SUSPECTS)
+    if "extract" in audits and "extract" in order:   # each item across the studies, each doubted value read again
+        from . import audit
+        n_au = len(audit.extract_todo(st)) + sum(1 for r in inc if not st.get(f"ext:{r}")) + n_inc_future
+        if n_au:
+            n_lines = sum(len(lines) for _, lines in audit._value_lines(ctx)) or n_au * len(ctx.topic.get("extraction_fields") or [])
+            calls["extract_audit"] = max(len(ctx.topic.get("extraction_fields") or []), math.ceil(n_lines * 300 / audit.MAX_CHARS))
+            calls["extract_audit_verify"] = math.ceil(n_au * AUDIT_EXTRACT_SUSPECTS)
     if "synthesis" in order:
         if not st.by_type("synthesis", active_only=True):
             calls["synthesis"], n_st = 1, N_STATEMENTS
