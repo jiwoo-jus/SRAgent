@@ -8,11 +8,18 @@ from . import operation
 
 
 @operation("synthesis.write", "synthesis", "llm")
-def write(ctx, fresh: bool = False) -> dict:
-    """Write the synthesis (or bring an existing one up to date) and the report."""
+def write(ctx, fresh: bool = False, rewrite: bool = False) -> dict:
+    """Write the synthesis (or bring an existing one up to date) and the report. `rewrite`: write every statement
+    again from the current data and pooled results (the old ones are superseded; after a change of the pooling plan)."""
     from .. import pipeline
     from .stage import fresh_answers
     with fresh_answers(ctx, fresh):
+        if rewrite and ctx.store.by_type("synthesis", active_only=True):
+            from ..stages import report, synthesis
+            with ctx.at("synthesis"):
+                n = synthesis.synthesize(ctx)
+            report.write_reports(ctx)
+            return {"message": f"synthesis written again: {n} statements; report written"}
         pipeline.run(ctx, until="report")
     return {"message": "synthesis and report written"}
 
@@ -67,6 +74,21 @@ def meta_analysis(ctx) -> dict:
     from .. import meta
     r = meta.write(ctx)
     return {"message": f"{r['rows_used']} of {r['rows']} rows gave an effect; {r['pooled_groups']} of {r['groups']} groups pooled", **r}
+
+
+@operation("synthesis.refresh_pooled", "synthesis", "deterministic", reach=True)
+def refresh_pooled(ctx) -> dict:
+    """Bring the statements of pooled groups to the pooled results as computed now, by rule (no model call); a pooled
+    group with no statement gets one, written from its pooled result."""
+    from ..stages import report, synthesis
+    ch = synthesis.refresh_pooled(ctx, "the pooled result was computed again (synthesis.refresh_pooled)")
+    by = {h: [c["node"] for c in ch if c["how"] == h] for h in ("rewritten", "basis", "flagged")}
+    by["added"] = synthesis.add_pooled(ctx, "a pooled group with no statement: written by rule (synthesis.refresh_pooled)")
+    if any(by.values()):
+        report.write_reports(ctx)
+    return {"message": f"{len(by['rewritten'])} statements rewritten from the pooled result, {len(by['basis'])} given the new "
+                       f"result to rest on, {len(by['added'])} written for pooled groups that had none, {len(by['flagged'])} "
+                       "flagged for you; the rewritten, the new and those on a new basis are not checked yet", **by}
 
 
 @operation("report.manuscript", "report", "deterministic")

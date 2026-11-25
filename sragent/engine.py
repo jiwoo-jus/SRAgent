@@ -121,8 +121,17 @@ def plan(ctx: Ctx, roots: set[str] | None = None, reassess_excluded: str | None 
             else:
                 items.append(_item(nid, t, "recompute", why, False, rid))
         elif t == "synthesis":
-            if pinned:
+            if "cfg:meta_analysis" in deps:
+                # the pooling plan changed (groups, rows, columns): the statements are written again from the new
+                # analysis (Synthesis: Write again), not revised one by one
+                items.append(_item(nid, t, "kept", why + ["the pooling plan changed: write the synthesis again"], pinned, rid,
+                                   manual=True))
+            elif pinned:
                 items.append(_item(nid, t, "kept", why, True, rid))
+            elif n["data"].get("pooled"):
+                # a statement of a pooled group: its numbers come from the analysis, so it is brought to the analysis
+                # computed again (synthesis.refresh_pooled), not reworded by the model
+                items.append(_item(nid, t, "rederive", why, False, rid, sources=sorted(deps)))
             else:
                 items.append(_item(nid, t, "revise", why, False, rid, sources=sorted(deps)))
         elif t == "report":
@@ -177,7 +186,8 @@ def plan(ctx: Ctx, roots: set[str] | None = None, reassess_excluded: str | None 
     for n in st.by_type("synthesis", active_only=True):
         gone = [c for c in n["data"].get("cites", []) if c not in inc]
         if gone and n["id"] not in {i["node"] for i in items} and (scope is None or any({f"screen:{c}", f"elig:{c}"} & scope for c in gone)):
-            items.append(_item(n["id"], "synthesis", "revise", [f"cites excluded {', '.join(gone)}"], graph.human_pinned(n),
+            pooled = n["data"].get("pooled") and not graph.human_pinned(n)
+            items.append(_item(n["id"], "synthesis", "rederive" if pooled else "revise", [f"cites excluded {', '.join(gone)}"], graph.human_pinned(n),
                                None, sources=[selection.node_id(st, c) for c in gone], deps=[selection.node_id(st, c) for c in gone]))
     return {"items": items, "cost": _cost(ctx, items),
             "summary": _summary(items)}
@@ -230,22 +240,48 @@ def _summary(items: list[dict]) -> dict:
 
 
 def _cost(ctx: Ctx, items: list[dict]) -> dict:
-    from .estimate import estimate_stages
+    """What the plan's model calls cost, with the second readings the run file asks for: the screening verifier
+    (pipeline.verify_screening), the risk-of-bias verifier (verify_rob), a long paper's parts and their merge, and the
+    eligibility re-check an extraction can raise."""
+    import math
+    from .estimate import CONFLICT_RATE, RECHECK_RATE, ROB_FLAG_RATE, estimate_stages
+    p = ctx.cfg["pipeline"]
     calls = defaultdict(int)
+    budget = int(p.get("context_chars", 60000))
+    vs = p.get("verify_screening") or "off"
     for i in items:
         a, t = i["action"], i["type"]
         if a == "recompute" and t in ("screen", "eligibility"):
-            calls["screen_title_abstract" if i.get("stage") == "title_abstract" else "screen_full_text"] += 1
+            full = i.get("stage") != "title_abstract"
+            calls["screen_full_text" if full else "screen_title_abstract"] += 1
+            if full and vs in ("full_text", "all"):
+                calls["screen_verify"] += 1
+            elif full and vs == "conflict":
+                calls["screen_verify"] += CONFLICT_RATE
         elif a == "recompute" and t == "extraction":
-            calls["extract"] += 1
+            parts = max(1, -(-len(ctx.store.text_of(i["rid"])[0]) // budget)) if i.get("rid") else 1
+            calls["extract"] += parts + (1 if parts > 1 else 0)                 # one call per part, plus the merge
+            calls["eligibility_verify"] += RECHECK_RATE
+            if i.get("rid") and not ctx.store.get(f"rob:{i['rid']}"):          # a new study: its risk of bias follows
+                calls["rob"] += 1
+                if (p.get("verify_rob") or "off") == "flagged":
+                    calls["rob_verify"] += ROB_FLAG_RATE
         elif a == "recompute" and t == "rob":
             calls["rob"] += 1
+            if (p.get("verify_rob") or "off") == "flagged":
+                calls["rob_verify"] += ROB_FLAG_RATE
+        elif a == "revise" and i["node"].startswith("syn:+"):
+            calls["synthesis_integrate"] += 1                                   # the study taken into the synthesis
+            calls["synthesis_verify"] += 1
         elif a == "revise":
             calls["feedback"] += 1
             calls["synthesis_verify"] += 1
+        elif a == "rederive" and t == "synthesis":                              # by rule; its check is a call
+            calls["synthesis_verify"] += 1
+    calls = {k: math.ceil(v) for k, v in calls.items()}
     try:
         from .estimate import sizes
-        e = estimate_stages(dict(calls), ctx.cfg, measured=sizes(ctx))
+        e = estimate_stages(calls, ctx.cfg, measured=sizes(ctx))
     except Exception:
         return {"total_usd": None, "rows": []}
     return {"total_usd": e["total_usd"], "range_usd": e["range_usd"], "rows": e["rows"]}
@@ -500,6 +536,28 @@ def _synthesis(ctx: Ctx, cs: dict, items: list[dict], tag: str) -> None:
                 feedback._include_study(ctx, cs, rid, tp=tag, integrate=True)
             touched |= {c["node"] for c in cs["changes"] if c["node"].startswith("syn:")} - before | \
                 {n["id"] for n in st.by_type("synthesis", active_only=True)} - before
+    # the statements of pooled groups: brought to the analysis as it is now (a changed value, a study in or out),
+    # by rule; not those of a changed pooling plan (written again, a person's call)
+    plan_changed = {nid for nid, rs in graph.stale(st).items() if any(r["dep"] == "cfg:meta_analysis" for r in rs)}
+    refreshed = set()
+    for c in synthesis.refresh_pooled(ctx, f"{tag}: the pooled result was computed again", skip=plan_changed):
+        refreshed.add(c["node"])
+        if c["how"] != "flagged":
+            _record(cs, c["node"], c["before"], c["after"], "rederive", ntype="synthesis")
+            touched.add(c["node"])
+    for i in [x for x in items if x["action"] == "rederive"]:
+        n = st.get(i["node"])
+        if not n or n["status"] != "active":
+            continue
+        gone = [c for c in n["data"].get("cites", []) if c not in inc]
+        if gone:      # its group is no longer pooled, so the refresh left it: the excluded studies are dropped
+            d = {**n["data"], "cites": [c for c in n["data"]["cites"] if c not in inc]}
+            with _because(st, i):
+                st.write(i["node"], "synthesis", d, depends_on=synthesis.statement_deps(st, d["cites"]),
+                         reason=f"{tag}: {', '.join(gone)} no longer included")
+            _record(cs, i["node"], n["data"], st.get(i["node"])["data"], "rederive", ntype="synthesis")
+        elif i["node"] not in refreshed:
+            st.touch(i["node"])          # what it rests on moved, the pooled result did not: current
     from . import state
     state.set_considered(st, inc)
     if ctx.cfg["pipeline"].get("verify_synthesis", True):

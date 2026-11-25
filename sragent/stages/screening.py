@@ -513,9 +513,17 @@ def screen_all(ctx: Ctx, protocol: dict) -> dict:
     return counts
 
 
+def _text_changed(st, el: dict) -> bool:
+    """The full text was read again (a replaced file) after this full-text decision was made."""
+    rid = el["id"].split(":", 1)[1]
+    ft, seen = st.get(f"ft:{rid}"), (el.get("dep_versions") or {}).get(f"ft:{rid}")
+    return bool(ft and seen is not None and ft["version"] > seen)
+
+
 def needs_fulltext_review(st, rid: str) -> bool:
     """A study forwarded at title/abstract that has no full-text decision made on its full text yet (no elig node,
-    or one made without the full text). A person's decision is never screened again by the agent."""
+    one made without the full text, or one made on a text read again since). A person's decision is never screened
+    again by the agent."""
     sc = st.get(screen_id(rid))
     if not sc or sc["data"].get("rule") or sc["data"].get("human_decision") or sc["data"]["decision"] not in OPEN_AT_TA:
         return False
@@ -527,8 +535,10 @@ def needs_fulltext_review(st, rid: str) -> bool:
         return False     # a person decided; the agent does not screen it again
     if d.get("human_decision_pending_fulltext"):
         return True      # the person's decision waits for the full text
+    ft = (st.get(f"ft:{rid}") or {}).get("data", {})
+    if ft.get("kind") == "fulltext" and d.get("source_kind") == "fulltext" and _text_changed(st, el):
+        return True
     if d["decision"] in ("include", "awaiting"):
-        ft = (st.get(f"ft:{rid}") or {}).get("data", {})
         return ft.get("kind") != "fulltext" or d.get("source_kind") != "fulltext"
     return False
 
@@ -544,21 +554,33 @@ def _mark_retrieval(ctx: Ctx, rid: str, status: str, reason: str):
         st.annotate(el["id"], d, reason=f"full-text retrieval: {status} ({reason}); your inclusion waits for the full text")
 
 
-def retrieve_one(ctx: Ctx, rid: str, refetch: bool = False) -> tuple[str, bool]:
+def retrieve_one(ctx: Ctx, rid: str, refetch: bool = False, processed: set[str] | None = None) -> tuple[str, bool]:
     """Stage 4 for one forwarded record: its full text (a person's file, else an open-access copy). No model calls.
-    Returns (kind of text now held, fetched now); a record without a usable full text is marked for retrieval."""
+    A file added or replaced since the text was read is read now. Returns (kind of text now held, fetched now); a
+    record without a usable full text is marked for retrieval."""
     from . import fulltext
     st = ctx.store
     ft = (st.get(f"ft:{rid}") or {}).get("data")
     fetched = False
-    if ft is None or refetch or (ft.get("kind") != "fulltext" and fulltext.local_file(ctx, rid) is not None):
+    # fetched again: never fetched, asked to, a new file, a scan not yet read by text recognition, or an earlier
+    # request that failed on the server's side (Europe PMC or NCBI down then; the copy may well be there)
+    if ft is None or refetch or fulltext.is_new_file(ctx, rid, processed) or fulltext.ocr_untried(ft) or ft.get("fetch_error"):
+        new_file = ft is not None and fulltext.local_file(ctx, rid) is not None
         ft = fulltext.fetch_one(ctx, rid)
         fetched = True
+        if new_file:   # the file is here now: a request for another copy is answered by it
+            from .. import state
+            state.set_pdf_request(st, rid, actor="agent", wanted=False)
     if ft.get("kind") == "fulltext":
         from .. import state
         if state.pdf_request(st, rid).get("unavailable"):     # declared not obtainable, then found after all
             state.set_pdf_request(st, rid, actor="agent", unavailable=False)
         return "fulltext", fetched
+    el = st.get(elig_id(rid))
+    if el and el["status"] == "active" and el["data"].get("source_kind") == "fulltext" and not human_decided(el["data"]):
+        # decided on a full text that is no longer used (a PDF found to be another paper): the decision is set aside
+        # and the study waits for its full text like any other
+        st.set_status(el["id"], "retired", reason="the full text it was made on is no longer used; the study waits for its full text")
     if ft.get("parse_failed"):
         _mark_retrieval(ctx, rid, "parse_failed", f"the supplied file {ft.get('local_file')} has no usable text")
         return "parse_failed", fetched
@@ -567,8 +589,9 @@ def retrieve_one(ctx: Ctx, rid: str, refetch: bool = False) -> tuple[str, bool]:
 
 
 def _needs_full_text_screen(ctx: Ctx, rid: str) -> bool:
-    el = (ctx.store.get(elig_id(rid)) or {}).get("data") or {}
-    return el.get("source_kind") != "fulltext" or bool(el.get("human_decision_pending_fulltext"))
+    n = ctx.store.get(elig_id(rid))
+    el = (n or {}).get("data") or {}
+    return el.get("source_kind") != "fulltext" or bool(el.get("human_decision_pending_fulltext")) or _text_changed(ctx.store, n)
 
 
 def eligibility_one(ctx: Ctx, protocol: dict, rid: str, fetched: bool = False) -> str:
@@ -590,14 +613,20 @@ def _forwarded(st) -> list[str]:
 
 
 def retrieve_all(ctx: Ctx) -> dict:
-    """Stage 4: the full text of every record forwarded from title/abstract (no model calls); the PDFs still
-    needed are listed in needed_pdfs.csv."""
+    """Stage 4: the full text of every record forwarded from title/abstract (no model calls), and the files added
+    or replaced for forwarded studies since (read again; a person's decision is kept); the PDFs still needed are
+    listed in needed_pdfs.csv."""
     from collections import Counter
     from . import fulltext
     st = ctx.store
     todo = _forwarded(st)
-    ctx.log(f"[retrieve] full texts of {len(todo)} forwarded records")
-    out = ctx.map(lambda rid: retrieve_one(ctx, rid)[0], todo)
+    processed = fulltext.processed_files(ctx)
+    from ..selection import forwarded
+    added = [r for r in fulltext.new_local_files(ctx) if r not in todo and forwarded(st, r)]
+    wrong = [w["rid"] for w in fulltext.added_files(ctx)["wrong"] if w["used"] and w["rid"] not in todo + added]
+    added += wrong            # read before the wrong-paper check: read again, so the other paper is not used
+    ctx.log(f"[retrieve] full texts of {len(todo)} forwarded records" + (f"; {len(added)} added files of studies already read" if added else ""))
+    out = ctx.map(lambda rid: retrieve_one(ctx, rid, refetch=rid in wrong, processed=processed)[0], todo + added)
     fulltext.write_needed_pdfs(ctx)
     ctx.save()
     c = Counter(out)

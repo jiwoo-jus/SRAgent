@@ -15,7 +15,7 @@ STAGE_OF_TYPE["record"] = "search"
 
 ACTION_WORDS = {"retire": "set aside", "reactivate": "brought back", "recompute": "redone by the model",
                 "first": "done by the model for the first time (newly included)",
-                "rederive": "decided again from the stored answers (no model call)", "revise": "revised by the model",
+                "rederive": "redone by a fixed rule from what is stored (no model call)", "revise": "revised by the model",
                 "current": "marked current (nothing to redo)", "kept": "kept unchanged (you decided or edited it)",
                 "render": "rendered again", "take_in": "taken into the synthesis (the model revises the statements)"}
 

@@ -23,6 +23,7 @@ DEFAULTS = {
     "screen_title_abstract": (1050, 280, 1700),
     "screen_full_text": (2500, 300, 1200),
     "screen_verify": (2600, 200, 900),
+    "eligibility_verify": (6500, 250, 1000),  # an eligibility doubt raised at extraction, read as the extraction read it
     "extract": (6000, 750, 1500),
     "extract_figures": (7000, 450, 900),      # one page image and a figure's rows (aspirin review: 7,081 in, 455 out)
     "rob": (6000, 600, 2000),
@@ -31,13 +32,15 @@ DEFAULTS = {
     "synthesis_verify": (10000, 60, 1500),
     "synthesis_repair": (10000, 500, 2500),
     "feedback": (12000, 1200, 4000),
+    "synthesis_integrate": (12000, 1500, 4000),   # a new study taken into the synthesis: its data, the statements, the table
 }
 # estimate rows -> the (stage, role) whose model does that work (config.model_for)
 ROW_CELL = {"plan": ("protocol", "writer"), "search": ("search", "writer"), "screen_title_abstract": ("screen", "writer"),
             "screen_full_text": ("eligibility", "writer"), "extract": ("extract", "writer"), "extract_figures": ("extract", "writer"), "rob": ("rob", "writer"),
             "synthesis": ("synthesis", "writer"), "synthesis_repair": ("synthesis", "writer"),
             "synthesis_verify": ("synthesis", "verifier"), "screen_verify": ("eligibility", "verifier"),
-            "rob_verify": ("rob", "verifier"), "feedback": ("feedback", "writer")}
+            "eligibility_verify": ("eligibility", "verifier"),
+            "rob_verify": ("rob", "verifier"), "feedback": ("feedback", "writer"), "synthesis_integrate": ("feedback", "writer")}
 ROB_FLAG_RATE = 1.0     # share of risk-of-bias drafts with a reason for a second look (aspirin review, Haiku: 40 of 40 had the agent's own doubts)
 FORWARD_RATE = 0.56     # share of records forwarded past title/abstract (v2)
 INCLUDE_RATE = 0.09     # share of records finally included (v2)
@@ -45,7 +48,7 @@ RETRIEVED_RATE = 0.6    # share of forwarded records whose full text can be retr
 CONFLICT_RATE = 0.17    # share of full-text decisions the screener's overall answer disagrees with (aspirin review: 91/527)
 SNOWBALL_PER_SEED = 6   # candidates citation chasing adds per included study (64/13 and 115/15 in the benchmark runs)
 N_STATEMENTS = 8        # statements per synthesis (the prompt asks for 5 to 10)
-RECHECK_RATE = 0.15     # share of extractions that raise an eligibility doubt and re-screen the record (3/19 in the v2 run)
+RECHECK_RATE = 0.15     # share of extractions that raise an eligibility doubt the verifier reads (3/19 in the v2 run)
 REPAIR_RATE = 0.9       # share of statements the self-check faults and the repair round rewrites (8/10 in the v2 run; 48/54
                         #   on the aspirin review, where every faulted statement cost one rewrite by the synthesis writer and one more check)
 STATEMENTS_PER_GROUP = 2  # a review with a meta-analysis plan: statements per pooled group (aspirin review: 54 from 26 + 1 calls)
@@ -88,12 +91,49 @@ def sizes(ctx) -> dict:
         return {}
     paper = lambda cap: int(statistics.mean(min(x, cap) for x in lens) / PAPER_CHARS_PER_TOKEN) + 1500
     out = {"extract": paper(int(p.get("context_chars", 60000))), "screen_full_text": paper(int(p.get("fulltext_screen_chars", 15000)))}
-    out.update(rob=out["extract"], rob_verify=out["extract"] + 800, screen_verify=out["screen_full_text"] + 300)
+    out.update(rob=out["extract"], rob_verify=out["extract"] + 800, screen_verify=out["screen_full_text"] + 300,
+               eligibility_verify=out["extract"] + 600)
     exts = [len(json.dumps(n["data"].get("fields") or {}, default=str)) for n in st.by_type("extraction", active_only=True)]
     if exts:     # a statement's check and repair read the extracted data of every study it cites (up to 6, more when pooled)
         per_study = statistics.mean(exts) / CHARS_PER_TOKEN
         out["synthesis_verify"] = out["synthesis_repair"] = int(6 * per_study) + 1000
+        # taking a new study in reads the statements and the data of the studies in its outcome groups (all of them
+        # without a pooling plan; feedback._include_study); measured here as a sixth of the table with a plan
+        from . import meta
+        from .stages import extraction, synthesis
+        table = len(extraction.table_text(ctx)) // (6 if meta.plan_of(ctx.topic) else 1)
+        out["synthesis_integrate"] = int((table + len(synthesis.statements_json(ctx))) / CHARS_PER_TOKEN) + 1000
+    own = own_calls(ctx)
+    # what this review's own calls of a kind read, where it has made a few (not the integrate call: its prompt was
+    # cut to the related studies on 2026-11-18, so its earlier calls are no guide)
+    out.update({k: v for k, v in own["in"].items() if k != "synthesis_integrate"})
+    out["_out"] = own["out"]
     return out
+
+
+def own_calls(ctx) -> dict:
+    """Input and output tokens per call of this review's own uncached calls, by estimate row, for rows with at least
+    three calls (an extraction with rows items writes far more than the default assumes: 3,050 tokens against 1,125
+    on the aspirin review)."""
+    acc_in, acc = defaultdict(list), defaultdict(list)
+    p = ctx.run_dir / "usage.jsonl"
+    if not p.exists():
+        return {}
+    for line in p.read_text().splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        tag = r.get("tag", "")
+        if r.get("cached") or not tag:
+            continue
+        row = "synthesis_integrate" if tag.endswith("_integrate") else tag if tag in DEFAULTS else \
+            next((s for s in sorted(DEFAULTS, key=len, reverse=True) if tag.startswith(s + "_")), None)
+        if row:
+            acc[row].append(r.get("completion_tokens") or 0)
+            acc_in[row].append(r.get("prompt_tokens") or 0)
+    return {"in": {k: int(statistics.mean(v)) for k, v in acc_in.items() if len(v) >= 3},
+            "out": {k: statistics.mean(v) for k, v in acc.items() if len(v) >= 3}}
 
 
 def remaining_calls(ctx, max_records: int | None, until: str = "report") -> dict:
@@ -129,6 +169,12 @@ def remaining_calls(ctx, max_records: int | None, until: str = "report") -> dict
                        and n["data"]["decision"] in ("include", "uncertain", "forward")]
     if "eligibility" in order:
         calls["screen_full_text"] = int((len(forwarded_known) + calls["screen_title_abstract"] * FORWARD_RATE) * RETRIEVED_RATE)
+        from .stages.fulltext import new_local_files      # files added for forwarded studies are screened on them
+        known = {n["id"].split(":", 1)[1] for n in forwarded_known}
+        calls["screen_full_text"] += sum(1 for r in new_local_files(ctx) if r not in known and selection.forwarded(st, r))
+        from .stages.fulltext import ocr_untried      # scans read again by text recognition (most then have a text)
+        calls["screen_full_text"] += sum(1 for n in st.by_type("fulltext") if ocr_untried(n["data"])
+                                         and selection.forwarded(st, n["id"].split(":", 1)[1]))
     vs = ctx.cfg["pipeline"].get("verify_screening") or "off"
     if vs in ("full_text", "all") and "eligibility" in order:
         calls["screen_verify"] = calls.get("screen_full_text", 0)
@@ -157,8 +203,8 @@ def remaining_calls(ctx, max_records: int | None, until: str = "report") -> dict
         lens = [n["data"].get("chars") or 0 for n in st.by_type("fulltext") if n["data"].get("kind") == "fulltext"]
         avg_parts = max(1, -(-int(statistics.mean(lens)) // budget)) if lens else 1
         calls["extract"] += n_inc_future * (avg_parts + (1 if avg_parts > 1 else 0))
-        if "eligibility" in order or n_new:   # eligibility doubts raised at extraction re-screen the record on its full text
-            calls["screen_full_text"] += math.ceil((n_new + n_inc_future) * RECHECK_RATE)
+        if "eligibility" in order or n_new:   # eligibility doubts raised at extraction: the verifier reads the paper
+            calls["eligibility_verify"] = math.ceil((n_new + n_inc_future) * RECHECK_RATE)
     if "rob" in order:
         calls["rob"] = sum(1 for r in inc if not st.get(f"rob:{r}")) + n_inc_future
         if (ctx.cfg["pipeline"].get("verify_rob") or "off") == "flagged":
@@ -198,9 +244,11 @@ def estimate(calls: dict, model: str, pricing: dict, effort: str | None, hist: d
         h = hist.get((stage, model)) or {}
         h_any = hist.get((stage, "*")) or {}
         tin = h.get("in") or measured.get(stage) or h_any.get("in") or d_in
-        tout = max(out_tokens(stage, effort), h.get("out") or 0)
+        tout = max(out_tokens(stage, effort), h.get("out") or 0, (measured.get("_out") or {}).get(stage) or 0)
         src = "your past runs" if h else "this review's papers" if measured.get(stage) else ("past runs (other model)" if h_any else "defaults")
-        usd = n * (tin * pricing.get("input_per_m", 0) + tout * pricing.get("output_per_m", 0)) / 1e6
+        lc = pricing.get("long_context") or {}
+        pr = lc if lc and tin > lc.get("threshold_tokens", float("inf")) else pricing   # a long prompt's own price
+        usd = n * (tin * pr.get("input_per_m", 0) + tout * pr.get("output_per_m", 0)) / 1e6
         total += usd
         rows.append({"stage": stage, "calls": n, "in_per_call": int(tin), "out_per_call": int(tout),
                      "usd": round(usd, 3), "source": src})

@@ -77,7 +77,8 @@ class Ctx:
     store: ReviewStore
     topic: dict = field(default_factory=dict)
     quiet: bool = False
-    note: str = ""          # reviewer note added to every agent prompt (user-requested re-runs)
+    note: str = ""          # a reviewer's note for a re-run or an update after an edit ...
+    note_for: tuple = ()    # ... added only to these prompts (prompts.SCREEN, EXTRACT, ...): the call it targets
     stage: str | None = None   # the pipeline stage being run (models.<stage>.writer for calls whose tag names no stage)
 
     @classmethod
@@ -204,7 +205,7 @@ class Ctx:
 
     def msgs(self, user: str, system: str | None = None):
         from .prompts import SYSTEM_AGENT
-        if self.note:
+        if self.note and any(user.startswith(p.split("{", 1)[0]) for p in self.note_for):
             user += ("\n\nREVIEWER NOTE (a human reviewer asked for this re-run; take it into account, but stay "
                      "faithful to the source text and cite sentence ids as usual):\n" + self.note)
         return [{"role": "system", "content": system or SYSTEM_AGENT}, {"role": "user", "content": user}]

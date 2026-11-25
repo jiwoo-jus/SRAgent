@@ -18,6 +18,7 @@ import copy
 import dataclasses
 import time
 
+from . import prompts
 from .context import Ctx
 from .store import study_of
 
@@ -151,7 +152,10 @@ def rerun(ctx: Ctx, rid: str, step: str, note: str = "", propagate: bool = True,
                  feedback=f"Re-run {RERUN_STEPS[step].lower()} for study {rid} with {llm.name}"
                           + (f". Note: {note}" if note else ""), verdict="rerun")
     cs["mode"]["propagate"] = propagate
-    sb = dataclasses.replace(ctx, store=st.clone(), note=note, stage=pstage)
+    # the note is for the call that is re-run (that stage's writer), not for its verifier, an eligibility re-check
+    # or the revisions of what depends on it
+    target = {"screen": prompts.SCREEN, "extract": prompts.EXTRACT, "rob": prompts.ROB}[step]
+    sb = dataclasses.replace(ctx, store=st.clone(), note=note, note_for=(target,), stage=pstage)
     cache = llm.cache
     if fresh:
         llm.cache = None       # a re-run asks the model again instead of returning the cached answer
@@ -205,7 +209,7 @@ def propagate_from(ctx: Ctx, node_id: str, from_version: int | None = None, note
                  model=ctx.writer.name, verdict="propagate",
                  feedback=f"Update the outputs that depend on your edit of {node_id} (v{from_version} → v{n['version']})"
                           + (f". Note: {note}" if note else ""))
-    sb = dataclasses.replace(ctx, store=st.clone(), note=note)
+    sb = dataclasses.replace(ctx, store=st.clone(), note=note, note_for=(prompts.REVISE_DEPENDENT,))   # for the revisions
     done = {node_id}
     feedback._propagate(sb, cs, node_id, old["data"], n["data"], f"manual edit by the reviewer. {note}".strip(),
                         "propagate", 0, done)

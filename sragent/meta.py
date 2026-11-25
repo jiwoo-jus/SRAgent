@@ -14,6 +14,7 @@ count and how they are grouped, in its topic file:
       value_type: value_type            # mean | geometric mean | number of events | percent or proportion | ...
       spread_type: dispersion_type      # SD | SEM | 95% CI | ...
       normalised: {column: measure_basis, value: normalised to control}     # optional
+      change: {column: measure_basis, value: change from baseline}          # optional: change scores, left out (below)
       binary_only_if: {column: unit_of_n, values: [participants]}           # optional: when a percentage counts events
       risk_of_bias_high: high           # optional: the overall rating left out in the sensitivity analysis, or
                                         #   {judgment: high, domains: [confounding_and_allocation, ...]} for those domains only
@@ -30,6 +31,10 @@ count and how they are grouped, in its topic file:
         set: outcome_family               # the group_by column whose value becomes "<old value>: <label>"
         rules: [{label: preeclampsia, pattern: "pre-?eclampsia"}, ...]
         otherwise: other
+      - column: analyte_name              #   replace: true -> the value becomes the label itself (a ratio of two
+        set: outcome_family               #   analytes is its own quantity, whatever family it was extracted under)
+        replace: true
+        rules: [{label: sFlt-1/PlGF ratio, pattern: "sflt-?1\\s*/\\s*plgf"}]
     exclude: [{column: model, pattern: "mouse|mice|rat", label: animal model}]   # optional: rows left out by a rule on a text column
     same_study: [[37058400, 38151219]]    # optional: papers that report one trial; in a group only the first with data counts
 
@@ -38,6 +43,9 @@ Method (all on the log scale, treated / control):
   continuous   log ratio of means, ln(mt/mc), variance sd_t^2/(n_t mt^2) + sd_c^2/(n_c mc^2) (delta method). SD from
                SEM (x sqrt n) or from a 95% CI ((upper - lower) sqrt n / 3.92). Both means must be positive. A control
                normalised to 1 or 100% with no spread gets the treated group's coefficient of variation (marked).
+               A change from baseline (columns.change) is left out: a ratio needs values on a ratio scale, and two
+               changes are not (a fall in both groups gives a ratio above 1 for the larger fall; a change near zero
+               gives any ratio at all).
   binary       log risk ratio from events and group sizes (a percentage is turned into events), 0.5 added to every
                cell when one is zero. With columns.binary_only_if, a percentage counts events only for those rows
                (participants); elsewhere it is a mean (% apoptotic cells in 3 experiments).
@@ -199,6 +207,9 @@ def effect_of(row: dict, col: dict) -> tuple[dict | None, str]:
             a, b, nt, nc = a + 0.5, b + 0.5, nt + 1, nc + 1
             notes.append("0.5 added (a zero cell)")
         return {"measure": "risk ratio", "yi": math.log((a / nt) / (b / nc)), "vi": 1 / a - 1 / nt + 1 / b - 1 / nc, "notes": notes}, ""
+    chg = col.get("change") or {}
+    if chg and row.get(chg.get("column")) == chg.get("value"):
+        return None, "a change from baseline (no ratio of means)"
     notes = []
     st_kind = row.get(col.get("spread_type"))
     if kind == "median":      # a median with its quartiles or range -> an approximate mean and SD (Wan et al. 2014)
@@ -241,6 +252,7 @@ def plan_of(topic: dict) -> dict | None:
     derived = {str(c.get("set")) for c in p.get("classify") or []}         # group_by names the rules fill, not columns
     used = [v for g in ("treated", "control") for v in (col.get(g) or {}).values()] + [g for g in p.get("group_by") or [] if g not in derived] + \
         list((p.get("include") or {})) + [col.get("value_type"), col.get("spread_type"), (col.get("normalised") or {}).get("column"),
+                                         (col.get("change") or {}).get("column"),
                                          (col.get("binary_only_if") or {}).get("column"), col.get("direction")] + \
         [c.get("column") for c in p.get("classify") or []] + [k for c in p.get("classify") or [] for k in (c.get("also") or [])] + \
         [(c.get("otherwise") or {}).get("column") for c in p.get("classify") or []]
@@ -318,7 +330,7 @@ def refined(row: dict, plan: dict) -> dict:
         text = str(row.get(r["column"]) or "")
         lab = next((x["label"] for x in r.get("rules") or [] if re.search(str(x["pattern"]), text, re.I)), r.get("otherwise"))
         if lab:
-            out[r["set"]] = f"{out[r['set']]}: {lab}"
+            out[r["set"]] = str(lab) if r.get("replace") else f"{out[r['set']]}: {lab}"
     return out
 
 

@@ -7,18 +7,36 @@ import re
 
 from .. import prompts, schemas
 from ..context import Ctx
-from .extraction import table_text
+from .extraction import abstract_mark, table_text
 from .rob import rob_text
 from .. import selection
 
 
 def statement_deps(st, cites: list[str]) -> list[str]:
-    deps = ["cfg:question"] if st.get("cfg:question") else []
+    deps = [d for d in ("cfg:question", "cfg:meta_analysis") if st.get(d)]
     for rid in cites:
         for kind in ("ext", "rob"):
             if st.get(f"{kind}:{rid}"):
                 deps.append(f"{kind}:{rid}")
     return deps
+
+
+def related_studies(ctx: Ctx, rid: str) -> list[str] | None:
+    """The included studies whose rows fall in the same outcome groups as this study's rows (the meta-analysis plan's
+    grouping): what taking it into the synthesis needs to see besides the statements. None without a plan (then the
+    whole extraction table is shown)."""
+    from .. import meta
+    plan = meta.plan_of(ctx.topic)
+    if not plan:
+        return None
+    st = ctx.store
+
+    def keys(r):
+        ext = st.get(f"ext:{r}")
+        rows = ((ext["data"]["fields"].get(plan["field"]) or {}).get("rows") or []) if ext and ext["status"] == "active" else []
+        return {tuple(meta.refined(x, plan).values()) for x in rows if not meta.left_out(x, plan)}
+    mine = keys(rid)
+    return sorted(r for r in st.included_ids() if r != rid and keys(r) & mine)
 
 
 def reconcile_citations(st, text: str, cites: list[str]) -> tuple[list[str], list[str]]:
@@ -71,8 +89,9 @@ def write_statements(ctx: Ctx, statements: list[dict], reason: str, actor: str =
         cites, fixes = reconcile_citations(st, s["text"], cites)
         data = {"id": s["id"], "text": s["text"], "cites": cites, "scope": s.get("scope", "")}
         for k in ("pooled", "basis"):         # the pooled result a statement reports, and what it was written from (its check reads it)
-            if s.get(k):
-                data[k] = s[k]
+            v = s.get(k) or (old["data"].get(k) if old is not None and old["status"] == "active" else None)
+            if v:                             # a rewording (taking in a new study) keeps its group; refresh_pooled updates it
+                data[k] = v
         if fixes:
             data["citation_fixes"] = fixes
         old = st.get(sid)
@@ -145,6 +164,124 @@ def pooled_sentence(g: dict) -> str:
     return " ".join(s)
 
 
+def group_key(pooled: str) -> str:
+    """The group a pooled statement reports, read from its pooled text (pooled_text starts "<group> (<measure>,")."""
+    return pooled.split(", treated / control)", 1)[0]
+
+
+_ESTIMATE = re.compile(r"pooled ratio ([\d.]+) \(95% CI ([\d.]+) to ([\d.]+)\)")
+
+
+def reports_estimate(text: str, pooled: str) -> bool:
+    """Whether a statement quotes its group's pooled estimate: the ratio and a bound of its interval."""
+    m = _ESTIMATE.search(pooled or "")
+    has = lambda x: re.search(rf"(?<![\d.]){re.escape(x)}(?!\d)", text) is not None
+    return bool(m) and has(m.group(1)) and (has(m.group(2)) or has(m.group(3)))
+
+
+REFRESH_SOURCE = "pooled_refresh"
+
+
+def refresh_pooled(ctx: Ctx, reason: str, skip: set | None = None) -> list[dict]:
+    """The statements of a grouped synthesis brought to the current analysis by rule, without a model call: after an
+    extracted value, a risk-of-bias rating or the included studies changed, the pooled numbers a statement was
+    written from may no longer hold, and a model revising its wording does not know the new ones.
+
+    A statement whose pooled result or basis changed: if it quotes the old estimate it is rewritten as
+    pooled_sentence (the numbers are computed, so they are right); otherwise its own words stay and what it rests on
+    (`pooled`, `basis`, citations within the group) is updated, so its check reads the new result. Both lose their
+    old check (to be checked again). A statement a person edited is not rewritten, and one whose group is no longer
+    pooled is not changed: both get a flag for a person. `skip`: statements to leave alone (a changed pooling plan:
+    the synthesis is written again). Returns [{node, how, before, after}], how = rewritten | basis | flagged."""
+    from .. import graph, meta
+    plan = meta.plan_of(ctx.topic)
+    if not plan:
+        return []
+    st = ctx.store
+    res = meta.analyse(ctx)
+    pooled = {group_key(pooled_text(g)): g for g in res["groups"] if g["pooled"]}
+    every = {" · ".join(g["group"].values()) + f" ({g['measure']}": g for g in res["groups"]}
+    out = []
+    for n in st.by_type("synthesis", active_only=True):
+        d = n["data"]
+        if not d.get("pooled") or n["id"] in (skip or set()):
+            continue
+        key = group_key(d["pooled"])
+        g = pooled.get(key)
+        if g is None:
+            now = every.get(key)
+            why = (f"Its outcome group ({key.split(' (')[0]}) is no longer pooled: {now['k']} "
+                   f"{'study' if now['k'] == 1 else 'studies'} now, fewer than {res['min_studies']}." if now else
+                   f"Its outcome group ({key.split(' (')[0]}) is no longer in the analysis (the extracted rows or the "
+                   "pooling plan changed).")
+            if _flag_once(st, n["id"], why + " Check the statement, or retire it."):
+                out.append({"node": n["id"], "how": "flagged", "before": d, "after": d})
+            continue
+        ptxt, studies, rob = group_basis(ctx, plan, g)
+        basis = POOLED_BASIS.format(ptxt, studies, rob)
+        if ptxt == d["pooled"] and basis == d.get("basis"):
+            if graph.stale_reasons(st, n["id"]):
+                st.touch(n["id"])        # what it rests on is what the analysis gives now (a plan change that left it so)
+            continue
+        if graph.human_pinned(n):
+            if ptxt != d["pooled"] and _flag_once(st, n["id"], "The pooled result was computed again after you edited "
+                                                  "this statement; it now reads: " + pooled_sentence(g)):
+                out.append({"node": n["id"], "how": "flagged", "before": d, "after": d})
+            continue
+        rids = [s["rid"] for s in g["studies"]]
+        new = {k: v for k, v in d.items() if k not in ("verification", "citation_fixes")}
+        new.update(pooled=ptxt, basis=basis)
+        if ptxt != d["pooled"] and reports_estimate(d["text"], d["pooled"]):
+            new.update(text=pooled_sentence(g), cites=rids, refreshed_from={"text": d["text"], "pooled": d["pooled"]})
+            how = "rewritten"
+        else:
+            new["cites"] = [c for c in d["cites"] if c in rids] or rids
+            how = "basis"
+        st.write(n["id"], "synthesis", new, depends_on=statement_deps(st, new["cites"]), reason=reason)
+        for f in st.get(n["id"])["flags"]:
+            if f["status"] == "open" and f.get("source") == "synthesis_verify":
+                st.resolve_flag(n["id"], f["id"], "the pooled result was computed again; the statement is checked again",
+                                actor="agent")
+        out.append({"node": n["id"], "how": how, "before": d, "after": st.get(n["id"])["data"]})
+    return out
+
+
+def add_pooled(ctx: Ctx, reason: str) -> list[str]:
+    """A statement for each pooled group that has none (a changed plan made a new group), written by rule from its
+    pooled result (pooled_sentence; no model call), to be checked like any other. Returns the new statement ids."""
+    from .. import meta
+    plan = meta.plan_of(ctx.topic)
+    if not plan:
+        return []
+    st = ctx.store
+    have = {group_key(n["data"]["pooled"]) for n in st.by_type("synthesis", active_only=True) if n["data"].get("pooled")}
+    new = []
+    for g in meta.analyse(ctx)["groups"]:
+        if not g["pooled"] or group_key(pooled_text(g)) in have:
+            continue
+        k = max([int(x["data"]["id"][1:]) for x in st.by_type("synthesis") if str(x["data"].get("id", ""))[1:].isdigit()] + [0]) + 1
+        ptxt, studies, rob = group_basis(ctx, plan, g)
+        rids = [s["rid"] for s in g["studies"]]
+        st.write(f"syn:S{k}", "synthesis", {"id": f"S{k}", "text": pooled_sentence(g), "cites": rids,
+                                             "scope": " · ".join(g["group"].values()), "pooled": ptxt,
+                                             "basis": POOLED_BASIS.format(ptxt, studies, rob), "written_by_rule": True},
+                 depends_on=statement_deps(st, rids), reason=reason)
+        new.append(f"syn:S{k}")
+    return new
+
+
+def _flag_once(st, sid: str, text: str) -> bool:
+    """One open flag of the refresh per statement: False when this one is already there; an earlier one it replaces
+    is resolved."""
+    flags = [f for f in st.get(sid)["flags"] if f["status"] == "open" and f.get("source") == REFRESH_SOURCE]
+    if any(f["text"] == text for f in flags):
+        return False
+    for f in flags:
+        st.resolve_flag(sid, f["id"], "replaced by a newer check of the pooled result", actor="agent")
+    st.flag(sid, text, actor="agent", source=REFRESH_SOURCE)
+    return True
+
+
 def group_basis(ctx: Ctx, plan: dict, g: dict) -> tuple[str, str, str]:
     """What a pooled group's statements rest on, as text: (pooled result, its studies with their effects and rows,
     their risk of bias). The writer and the check both get exactly this."""
@@ -153,8 +290,9 @@ def group_basis(ctx: Ctx, plan: dict, g: dict) -> tuple[str, str, str]:
     cols = rows.columns_of(next(f for f in ctx.topic["extraction_fields"] if f["name"] == plan["field"]))
     lines = []
     for s in g["studies"]:
-        got = (st.get(f"ext:{s['rid']}")["data"]["fields"][plan["field"]].get("rows")) or []
-        lines.append(f"[{s['rid']}] {s['label']}: ratio {s['ratio']:.2f} (95% CI {s['ratio_ci'][0]:.2f} to {s['ratio_ci'][1]:.2f})"
+        ext = st.get(f"ext:{s['rid']}")
+        got = (ext["data"]["fields"][plan["field"]].get("rows")) or []
+        lines.append(f"[{s['rid']}]{abstract_mark(ext)} {s['label']}: ratio {s['ratio']:.2f} (95% CI {s['ratio_ci'][0]:.2f} to {s['ratio_ci'][1]:.2f})"
                      + (f", weight {s['weight']:.0f}%" if "weight" in s else "") + (", estimated from a figure" if s["estimated"] else "")
                      + (", high risk of bias" if s["high_risk"] else "") + ("; " + "; ".join(s["notes"]) if s["notes"] else ""))
         lines += [f"    row {i}: {rows.row_text(got[i - 1], cols)}" for i in s["rows"] if i <= len(got)]
@@ -181,7 +319,8 @@ def unpooled_basis(ctx: Ctx, plan: dict, res: dict) -> tuple[str, str, str] | No
             key = tuple(meta.refined(r, plan).values())
             if key not in done:
                 votes[key][r[dcol]].add(rid)
-    lines = [f"- {' · '.join(k)}: " + "; ".join(f"{d}: {len(v)} ({', '.join(sorted(v)[:8])}{', …' if len(v) > 8 else ''})"
+    ids = lambda v: ", ".join(x + abstract_mark(st.get(f"ext:{x}")) for x in sorted(v)[:8]) + (", …" if len(v) > 8 else "")
+    lines = [f"- {' · '.join(k)}: " + "; ".join(f"{d}: {len(v)} ({ids(v)})"
                                                 for d, v in sorted(by.items(), key=lambda x: -len(x[1])))
              for k, by in sorted(votes.items(), key=lambda x: -len(set().union(*x[1].values()))) if len(set().union(*by.values())) >= 2]
     if not lines:
@@ -214,11 +353,20 @@ def _grouped(ctx: Ctx, plan: dict) -> list[dict]:
                  "cites": [c for c in (s.get("cites") or rids) if str(c).strip("[] ") in rids] or rids}
                 for s in out.get("statements", []) if isinstance(s, dict) and s.get("text")]
     statements = [s for ss in ctx.map(one, pooled, label="Writing the synthesis") for s in ss]
+    have = {s["pooled"] for s in statements}
+    missing = [" · ".join(g["group"].values()) for g in pooled if group_basis(ctx, plan, g)[0] not in have]   # declined or unusable
     ub = unpooled_basis(ctx, plan, res)
     if ub:
-        out = ctx.writer.chat(ctx.msgs(prompts.SYNTH_UNPOOLED.format(question=ctx.topic["question"], groups=ub[0], not_used=ub[1],
-                                                                    pooled=ub[2])), tag="synthesis")
-        statements += [{**s, "basis": UNPOOLED_BASIS.format(*ub)} for s in out.get("statements", []) if isinstance(s, dict) and s.get("text")]
+        from ..llm import Refused, UnusableReply
+        try:
+            out = ctx.writer.chat(ctx.msgs(prompts.SYNTH_UNPOOLED.format(question=ctx.topic["question"], groups=ub[0], not_used=ub[1],
+                                                                        pooled=ub[2])), tag="synthesis")
+            statements += [{**s, "basis": UNPOOLED_BASIS.format(*ub)} for s in out.get("statements", []) if isinstance(s, dict) and s.get("text")]
+        except (Refused, UnusableReply) as e:     # the pooled groups written so far are kept
+            ctx.log(f"[synthesis] the groups not pooled were not written: {str(e)[:160]}")
+            missing.append("the groups not pooled")
+    if missing:
+        ctx.log(f"[synthesis] no statements for: {'; '.join(missing)} (declined or unusable; write the synthesis again to retry)")
     return [{**s, "id": f"S{i}"} for i, s in enumerate(statements, 1)]
 
 

@@ -34,6 +34,7 @@ Return JSON:
    {{"id": "E1", "type": "exclusion", "text": str, "stage": "title_abstract" | "full_text"}},
    {{"id": "P1", "type": "practical", "text": str, "stage": "full_text"}}
  ],
+ "groups": {{"A": str}},
  "key_concepts": [{{"term": str, "kind": "drug" | "disease" | "other"}}]
 }}
 Rules: criteria must be atomic (one condition each), checkable from a paper, and faithful to the
@@ -42,6 +43,8 @@ A requirement that accepts alternatives ("original PK data, modelled PK data, or
 is NOT several inclusion criteria that must all hold: either keep it as one criterion whose text lists
 the alternatives, or give the alternative criteria the same "any_of" label (a study passes the group
 when it meets any one of them). Never split "A or B" into separate criteria without "any_of".
+"groups" names each any_of label in a few words that say what its alternatives have in common (e.g. A: "human
+model studied: cells, tissue or pregnant women"); {{}} when there are no groups.
 Mirror an inclusion requirement about the population or the kind of data with an exclusion criterion
 that names what fails it, so the screener has a concrete target: "data on humans" gets "Study reports
 only animal, in vitro or simulation data"; "original data" gets "Study reports no original data
@@ -107,6 +110,9 @@ SEARCH_REFINE = """Revise this PubMed query as the review team asks.
 
 PROTOCOL:
 {protocol}
+
+VALIDATED SYNONYMS FROM DATABASES (RxNorm / ChEMBL / PubChem / MONDO):
+{synonyms}
 
 CURRENT QUERY ({current_count} PubMed hits):
 {current}
@@ -332,7 +338,9 @@ Rules:
   applies to.
 - Numbers must come from the extracted data.
 - Say that something was not reported or not available only after checking every field of every
-  study in the table; such a statement must cite the studies whose data you checked."""
+  study in the table; such a statement must cite the studies whose data you checked.
+- A study marked "(abstract only)" was read from its abstract, not its full text: its data are less complete. When
+  a statement rests mainly on such studies, say so."""
 
 SYNTH_POOLED = """Write the statements of a systematic review's synthesis for ONE outcome group whose studies were pooled.
 
@@ -359,7 +367,9 @@ Rules:
   study that drives the result, values that are estimates read from figures, studies at high risk of bias.
 - Every number comes from the pooled result or the rows above. No causal or clinical claim beyond the group.
 - cites: the studies of this group that carry the statement (all of them for the pooled finding).
-- scope: the outcome, the model (cells, tissue, pregnant women) and the comparison the statement applies to."""
+- scope: the outcome, the model (cells, tissue, pregnant women) and the comparison the statement applies to.
+- A study marked "(abstract only)" was read from its abstract, not its full text: its data are less complete. When
+  a statement rests mainly on such studies, say so."""
 
 SYNTH_UNPOOLED = """Write the statements of a systematic review's synthesis for the outcomes that could NOT be pooled, and
 for the limits of the evidence. The pooled outcomes are written separately; do not repeat them.
@@ -383,7 +393,9 @@ Rules:
 - One statement on the limits: how much of the evidence is shown only in figures or without group sizes or spread,
   and what that means for certainty.
 - Cite at most 6 studies per statement, only studies listed above for that group.
-- scope: the outcome and the model the statement applies to."""
+- scope: the outcome and the model the statement applies to.
+- A study marked "(abstract only)" was read from its abstract, not its full text: its data are less complete. When
+  a statement rests mainly on such studies, say so."""
 
 SYNTH_VERIFY = """Check whether a synthesis statement is supported by the extracted data it cites.
 
@@ -399,7 +411,9 @@ the data. "overgeneralization": the statement applies a finding to a broader pop
 outcome than the cited data show. If the statement says that a quantity or finding was not reported
 or not available in the included studies, it is "unsupported" when any study's data below contains
 it. A hedged statement ("evidence is limited", "few studies", "sparse data", "could not be assessed")
-is not an absence claim: judge it on what it cites."""
+is not an absence claim: judge it on what it cites. A study marked "(abstract only)" was read from its abstract:
+a statement that presents its data as a full-text finding, or rests on such studies without saying so, is
+"partially_supported"."""
 
 SYNTH_REPAIR = """A synthesis statement was checked against the extracted data it cites and the check found problems.
 Rewrite the statement so that the cited data support every part of it, or retire it.
@@ -507,7 +521,7 @@ NEW STUDY [{rid}] extracted data:
 CURRENT STATEMENTS:
 {statements}
 
-ALL INCLUDED STUDIES (for context):
+OTHER INCLUDED STUDIES (for context; with a pooling plan, those with results in the same outcome groups):
 {table}
 {previous}
 Return JSON: {{"statements": [{{"id": str, "text": str, "cites": [ids], "scope": str}}],

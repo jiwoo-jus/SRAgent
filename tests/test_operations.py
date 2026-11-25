@@ -233,12 +233,21 @@ def _proto_fn(path, **k):
     return f
 
 
-def _with_pdf(rid, body):
+def _anchored(fn):
+    """The second reading shown the screener's answer (the mock's scripted readings answer that prompt)."""
     def f(c):
-        from sragent import sync
+        c.cfg["pipeline"]["verify_screening_blind"] = False
+        return fn(c)
+    return f
+
+
+def _with_pdf(rid, body):
+    """A file added for a study, then full-text screening runs (it reads and screens the file)."""
+    def f(c):
+        from sragent import ops
         from sragent.stages import fulltext
         (fulltext.fulltext_dir(c) / f"{rid}.txt").write_text("## Methods\n" + (body + " ") * 30)
-        return sync.process_pdfs(c)
+        return ops.run(c, "eligibility.run", {})
     return f
 
 
@@ -263,16 +272,15 @@ SCENARIOS = {
     # screen (title/abstract)
     "screen.restore_rule_exclusion@bulk": ("screen.restore_rule_exclusion", "reviewed", _bulk("restore_rule", ["G07"], note="it is a full paper")),
     "screen.recompute@rerun": ("screen.recompute", "reviewed", _rerun("G05", "screen", "check I1 again")),
-    "screen.verify@cli": ("screen.verify", "reviewed", _proto_fn("sragent.stages.screening.verify_existing", mode="all")),
+    "screen.verify@cli": ("screen.verify", "reviewed", _anchored(_proto_fn("sragent.stages.screening.verify_existing", mode="all"))),
     "screen.rederive@rescreen_rule_only": ("screen.rederive", "reviewed", _proto_fn("sragent.stages.screening.rescreen_rule_only")),
     "screen.apply_rules@rules": ("screen.apply_rules", "reviewed", _fn("sragent.rules.apply")),
     # retrieve
     "retrieve.request@todo_elig_pdf": ("retrieve.request", "awaiting", _todo("elig:G03", "pdf")),
-    "retrieve.declare_unobtainable@todo_fulltexts": ("retrieve.declare_unobtainable", "reviewed", _todo("fulltexts", "process", extra={"unavailable": "G03"})),
+    "retrieve.declare_unobtainable@todo_fulltexts": ("retrieve.declare_unobtainable", "reviewed", _todo("fulltexts", "unobtainable", extra={"unavailable": "G03"})),
     "retrieve.declare_unobtainable@bulk": ("retrieve.declare_unobtainable", "reviewed", _bulk("pdf_unavailable", ["G03"])),
     "retrieve.decide_without@bulk": ("retrieve.decide_without", "reviewed", _bulk("pdf_unwant", ["G03"])),
-    "retrieve.process_added_files@todo": ("retrieve.process_added_files", "reviewed", _todo("fulltexts", "process")),
-    "retrieve.process_added_files@pdfs": ("retrieve.process_added_files", "reviewed", _with_pdf("G03", G03_PDF)),
+    "eligibility.run@added_pdf": ("eligibility.run", "reviewed", _with_pdf("G03", G03_PDF)),
     "retrieve.fetch@cli_fetch_files": ("retrieve.fetch", "reviewed", _fn("sragent.stages.fulltext.backfill_fetched_files")),
     # eligibility (full text)
     "eligibility.decide@todo_include": ("eligibility.decide", "awaiting", _todo("elig:G03", "include", "PK in table 2")),
@@ -407,7 +415,7 @@ OPS = {
     "screen.clear": "offline:test_clear_keeps_what_people_decided_and_the_next_run_redoes_the_rest",
     # retrieve
     "retrieve.declare_unobtainable": "ops", "retrieve.decide_without": "ops", "retrieve.request": "ops",
-    "retrieve.fetch": "ops", "retrieve.process_added_files": "ops", "retrieve.clear": "gap: not offered: full texts are files (ops/stage.py NOT_CLEARABLE)",
+    "retrieve.fetch": "ops", "retrieve.clear": "gap: not offered: full texts are files (ops/stage.py NOT_CLEARABLE)",
     # eligibility
     "eligibility.decide": "ops", "eligibility.overturn": "ops", "eligibility.run": "golden:pipeline",
     "eligibility.recompute": "ops", "eligibility.verify": "ops",
@@ -445,7 +453,6 @@ KNOWN = {
     "rob.confirm / rob.edit_domains": "I05: three write paths; the To-do 'Change' path logs twice",
     "rob.recompute@rerun / @todo_fix / redraft_all": "I06: three triggers, three mechanisms, three model sources",
     "decisions_log of every human entry point": "I19: the logged content depends on the entry point",
-    "retrieve.process_added_files@pdfs": "I41 fixed (update_policy); the snapshot is after that fix",
 }
 
 
@@ -532,7 +539,7 @@ NOT_IN_04 = {"edit.dependents_fine", "eligibility.decide_many", "feedback.clarif
              "protocol.draft", "report.render", "eligibility.decide", "update_all",
              "screen.rerun_all", "eligibility.rerun_all", "extract.rerun_all", "rob.rerun_all", "synthesis.rerun_all",
              "extract.export_rows", "extract.studies", "extract.read_figures", "synthesis.meta_analysis",
-             "report.manuscript", "report.inventory", "search.bibliography"}
+             "synthesis.refresh_pooled", "report.manuscript", "report.inventory", "search.bibliography"}
 
 
 def test_the_operations_are_the_registry():
@@ -679,7 +686,7 @@ def test_a_todo_answer_names_its_operation():
     cases = {("elig:G03", "include"): "eligibility.decide", ("elig:G03", "pdf"): "retrieve.request",
              ("protocol", "approve"): "protocol.approve", ("protocol", "edited"): "protocol.import_file",
              ("rob:G01", "confirm"): "rob.confirm", ("rob:G01", "fix"): "rob.recompute", ("cs:FB1", "accept"): "proposal.accept",
-             ("fulltexts", "process"): "retrieve.process_added_files", ("sync", "sync"): "update_all",
+             ("sync", "sync"): "update_all",
              ("edited:ext:G01", "update"): "edit.update_dependents", ("edited:ext:G01", "ok"): "edit.dependents_fine",
              ("flag:syn:S1:F3", "ok"): "flag.answer", ("elig:G03", "later"): "snooze"}
     for (tid, opt), name in cases.items():
@@ -740,8 +747,8 @@ def test_update_feedback_and_new_files_are_previewed(tmp_path):
     fb = ops.preview(ctx, "feedback", {"text": "the dose is wrong", "target": "study:G02"})
     assert fb["changes"] and fb["changes"][0].startswith(("screen:", "elig:", "ext:")) and fb["reach"]
     (fulltext.fulltext_dir(ctx) / "G04.txt").write_text("## Methods\n" + "Emicizumab in 20 patients. " * 30)
-    pf = ops.preview(ctx, "retrieve.process_added_files", {})
-    assert pf["changes"] == ["ft:G04"] and "G04" in pf["message"]
+    a = fulltext.added_files(ctx)          # G04 was excluded at title/abstract: its file is listed, not read
+    assert a["new"] == [] and a["ignored"] == [{"file": "G04.txt", "rid": "G04", "why": "the study was excluded at title/abstract"}]
     assert {n["id"]: n["version"] for n in st.nodes.values()} == before          # previews change nothing
 
 

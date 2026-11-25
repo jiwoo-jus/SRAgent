@@ -289,13 +289,19 @@ def recheck_eligibility(ctx: Ctx, rid: str, doubt: dict) -> str:
     crit = next((c for c in _protocol(st).get("criteria", []) if c["id"] == cid), {"id": cid, "type": "inclusion", "text": doubt.get("text", "")})
     first = next((a for a in sc["data"].get("criteria", []) if a.get("id") == cid), {})
     text, kind = st.text_of(rid)
-    limit = int(ctx.cfg["pipeline"].get("fulltext_screen_chars", 15000))
+    # the verifier reads what the extraction read when it raised the doubt: the paper within the extraction's budget,
+    # or, for a paper read in parts, that part
+    budget = context_budget(ctx)
+    if doubt.get("part") and data_chars(text) > budget:
+        src, kind = chunks(text, budget)[doubt["part"] - 1], f"{kind}, part {doubt['part']} of {doubt['parts']}"
+    else:
+        src = packed(text, budget)
     checker = ctx.hub.model("eligibility", "verifier")
     out = checker.chat(ctx.msgs(prompts.ELIGIBILITY_VERIFY.format(
         cid=cid, ctype=crit.get("type", "inclusion"), ctext=crit.get("text", ""),
         screen_assessment=first.get("assessment", "not assessed"),
         screen_reason=f" ({first['reason']})" if first.get("reason") else "",
-        why=why, kind=kind, text=packed(text, limit))), tag="eligibility_verify", schema=schemas.ELIGIBILITY_VERIFY)
+        why=why, kind=kind, text=src)), tag="eligibility_verify", schema=schemas.ELIGIBILITY_VERIFY)
     verdict = "exclude" if str(out.get("verdict", "")).lower().startswith("exclude") else "include"
     spans = resolve(out.get("evidence") or [], text).get("spans", [])
     review = {"claim": {"by": "extraction", "criterion": cid, "why": why, "ts": time.strftime("%Y-%m-%d %H:%M")},
@@ -363,12 +369,19 @@ def extract_one(ctx: Ctx, rid: str) -> dict:
             rid=rid, text=part)), tag="extract", schema=schema) for i, part in enumerate(parts, 1)]
         raw_fields, merged = _merge(ctx, rid, outs, text)
         mode = f"{len(parts)} parts"
-        doubt = next((d for d in (_doubt(st, o.get("eligibility_doubt")) for o in outs) if d), None)
+        doubt = next(({**d, "part": i, "parts": len(parts)} for i, d in
+                      ((i, _doubt(st, o.get("eligibility_doubt"))) for i, o in enumerate(outs, 1)) if d), None)
     if doubt:
         if recheck_eligibility(ctx, rid, doubt) == "exclude":   # not included any more: no active extraction is stored
             return {}
     fields, evidence = postprocess(ctx, rid, raw_fields, text, src_node)
-    kept = keep_human_edits(st.get(f"ext:{rid}"), fields)
+    old = st.get(f"ext:{rid}")
+    kept = keep_human_edits(old, fields)
+    # values read from a figure belong to the old rows; a fresh extraction words its rows anew, so they cannot be
+    # matched safely and are dropped: say how many, so the figures are read again rather than lost unnoticed
+    from ..figures import readings
+    was = (old or {}).get("data") or {}
+    dropped = max(0, readings(was.get("fields") or {}) - readings(fields)) or int(was.get("figure_readings_dropped") or 0)
     ftn = st.get(f"ft:{rid}")
     data = {"rid": rid, "source_kind": kind, "fields": fields, "read_mode": mode, "merged_fields": merged,
             "source_version": ftn["version"] if ftn else None}
@@ -376,18 +389,15 @@ def extract_one(ctx: Ctx, rid: str) -> dict:
         data["eligibility_doubt"] = doubt
     if kept:
         data["kept_human_edits"] = kept
+    if dropped:
+        data["figure_readings_dropped"] = dropped
     from ..graph import field_deps
     from ..selection import node_id
-    st.write(f"ext:{rid}", "extraction", data, depends_on=[node_id(st, rid), src_node] + field_deps(ctx.cfg),
-              evidence=evidence, reason="extracted")
-    n = st.get(f"ext:{rid}")
-    for name, item in fields.items():
-        # a value with no sentence behind it (check "none") and a number not found as written (item["uncovered"]) are
-        # markers shown beside the value with the agent's note, not flags: a reader checks them when it matters
-        for t in item.get("terms", []):
-            if t["status"] == "not_found":
-                st.flag(n["id"], f"Term '{t['term']}' in '{name}' not found in RxNorm/PubChem/ChEMBL/MONDO.",
-                        actor="agent", source="term_validation")
+    st.write(f"ext:{rid}", "extraction", data, depends_on=[node_id(st, rid), src_node] + field_deps(ctx.cfg), evidence=evidence,
+             reason="extracted" + (f"; {dropped} row(s) read from figures before were replaced: read the figures again" if dropped else ""))
+    # a value with no sentence behind it (check "none"), a number not found as written (item["uncovered"]) and a term
+    # not found in RxNorm/PubChem/ChEMBL/MONDO (item["terms"]) are markers shown beside the value, not flags: a reader
+    # checks them when it matters
     return data
 
 
@@ -436,8 +446,16 @@ def table_text(ctx: Ctx, rids: list[str] | None = None, with_quotes: bool = Fals
             d = {k: {"value": _value_text(spec.get(k), v), "evidence": v.get("quote", "")} for k, v in f.items()}
         else:
             d = {k: _value_text(spec.get(k), v) for k, v in f.items()}
-        out.append(f"[{rid}] " + json.dumps(d, ensure_ascii=False))
+        out.append(f"[{rid}]{abstract_mark(n)} " + json.dumps(d, ensure_ascii=False))
     return "\n".join(out)
+
+
+ABSTRACT_ONLY = " (abstract only)"
+
+
+def abstract_mark(ext: dict | None) -> str:
+    """What the synthesis writer and its check are told about a study read without its full text."""
+    return ABSTRACT_ONLY if ext and ext["data"].get("source_kind") == "abstract" else ""
 
 
 def _value_text(f: dict | None, item: dict) -> str:
@@ -446,7 +464,7 @@ def _value_text(f: dict | None, item: dict) -> str:
 
 
 def revalidate_terms(ctx: Ctx) -> dict:
-    """Re-run term validation on stored extractions (no LLM calls)."""
+    """Re-run term validation on stored extractions (no LLM calls); the results are markers beside the values."""
     from collections import Counter
     c = Counter()
     kinds = {f["name"]: f.get("kind") for f in ctx.topic["extraction_fields"]}
@@ -455,11 +473,5 @@ def revalidate_terms(ctx: Ctx) -> dict:
             if kinds.get(name) in ("drug", "disease") and not item["value"].upper().startswith("NR"):
                 item["terms"] = validate_field_terms(item["value"], kinds[name], item.get("entities"), known_terms(ctx))
                 c.update(t["status"] for t in item["terms"])
-        n["flags"] = [f for f in n["flags"] if f.get("source") != "term_validation"]
-        for name, item in n["data"]["fields"].items():
-            for t in item.get("terms", []):
-                if t["status"] == "not_found":
-                    ctx.store.flag(n["id"], f"Term '{t['term']}' in '{name}' not found in RxNorm/PubChem/ChEMBL/MONDO.",
-                                   actor="agent", source="term_validation")
     ctx.save()
     return dict(c)

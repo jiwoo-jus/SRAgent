@@ -1509,6 +1509,61 @@ def test_full_text_unclear_on_a_reported_criterion_is_not_met():
     assert criterion_reasons(protocol, d2) == "I2 (Study provides data on humans.). Agent: needs full text"
 
 
+def test_the_eligibility_check_after_extraction_reads_what_the_extraction_read(tmp_path):
+    """The verifier of an eligibility doubt reads the paper within the extraction's budget (context_chars), not the
+    full-text screening window; for a paper read in parts, the part that raised the doubt."""
+    from sragent import pipeline
+    from sragent.evidence import chunks
+    from sragent.stages import extraction
+    ctx = make_ctx(tmp_path, extra_cfg={"pipeline": {"fulltext_screen_chars": 500, "context_chars": 60000}})
+    pipeline.run(ctx, until="eligibility")
+    seen = []
+
+    def spy(messages, mode):
+        if "A study passed full-text screening" in messages[-1]["content"]:
+            seen.append(messages[-1]["content"])
+        return mock_fn(messages, mode)
+    ctx.hub.mock_fn, ctx.hub.cache_read = spy, False
+    ctx.hub._clients.clear()
+    text = ctx.store.text_of("1001")[0]
+    extraction.recheck_eligibility(ctx, "1001", {"criterion": "I2", "why": "monkeys only"})
+    first = text.split("\n")[-1].split(". ")[0]
+    assert len(seen) == 1 and seen[0].count(first) >= 20 and text.count(first) >= 20           # the whole paper, not 500 characters
+    ctx.cfg["pipeline"]["context_chars"] = 800
+    parts = chunks(text, 800)
+    assert len(parts) > 2
+    extraction.recheck_eligibility(ctx, "1001", {"criterion": "I2", "why": "monkeys only", "part": 2, "parts": len(parts)})
+    assert f"part 2 of {len(parts)}" in seen[1] and parts[1] in seen[1] and seen[1].count(first) < seen[0].count(first)
+
+
+def test_a_rerun_note_goes_only_to_the_call_it_targets(tmp_path):
+    """A note with a re-run reaches the re-run step's own prompt, not its verifier, the eligibility re-check after
+    extraction or the revisions of what depends on it."""
+    from sragent import actions, pipeline
+    ctx = make_ctx(tmp_path, extra_cfg={"pipeline": {"verify_screening": "all"}})
+    pipeline.run(ctx)
+    prompts_seen = []
+
+    def spy(messages, mode):
+        u = messages[-1]["content"]
+        prompts_seen.append(u)
+        if "Extract the following items" in u:
+            base = json.loads(mock_fn(messages, mode))
+            base["eligibility_doubt"] = {"criterion": "I2", "why": "all PK data are from cynomolgus monkeys VERIFIER_DISAGREES"}
+            return json.dumps(base)
+        return mock_fn(messages, mode)
+    ctx.hub.mock_fn, ctx.hub.cache_read = spy, False
+    ctx.hub._clients.clear()
+    rid = ctx.store.included_ids()[0]
+    actions.rerun(ctx, rid, "screen", note="NOTE-SCREEN")
+    actions.rerun(ctx, rid, "extract", note="NOTE-EXTRACT")
+    noted = lambda key: [u.split("\n", 1)[0] for u in prompts_seen if key in u]
+    assert noted("NOTE-SCREEN") and all(x.startswith("Assess this record") for x in noted("NOTE-SCREEN"))
+    assert any(u.startswith("An independent") for u in prompts_seen)                 # the verifier ran, without the note
+    assert noted("NOTE-EXTRACT") and all(x.startswith("Extract the following items") for x in noted("NOTE-EXTRACT"))
+    assert any(u.startswith("A study passed full-text screening") for u in prompts_seen)  # the re-check ran, without it
+
+
 def test_extraction_doubt_is_settled_by_a_second_agent(tmp_path):
     """The upward check: extraction claims the study is not eligible; the verifier decides on the paper. It agrees:
     excluded by "extraction + verifier", outputs set aside, the old screening flag settled. It disagrees: the study
@@ -1852,8 +1907,12 @@ def test_search_strategy_is_chosen_with_the_review_team(tmp_path, monkeypatch):
     with ctx.at("search"):
         m = search.suggest_queries(ctx, protocol)
     assert len(m["variants"]) == 6 and m["variants"][0]["id"] == "V0" and all(v["count"] is not None for v in m["variants"])
+    seen, orig = [], ctx.hub.mock_fn
+    ctx.hub.mock_fn = lambda msgs, mode: seen.append(msgs[-1]["content"]) or orig(msgs, mode)
+    ctx.hub._clients.clear()
     with ctx.at("search"):
         r = search.refine_query(ctx, protocol, m["variants"][1]["query"], "exclude review papers")
+    assert "VALIDATED SYNONYMS FROM DATABASES" in next(u for u in seen if u.startswith("Revise this PubMed query"))
     assert r["query"].endswith("NOT review[pt]") and r["count"] == len(r["query"]) * 10 and "lost" in r["explanation"]
     from sragent import state
     assert state.strategy(st)["chat"][-1]["query"] == r["query"]
@@ -2927,6 +2986,125 @@ def test_pooling_is_computed_by_code_from_the_rows(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="refine"):
         meta.plan_of({"extraction_fields": [field], "meta_analysis": {**plan, "refine": [{"column": "cmp", "set": "nt", "rules": []}]}})
     assert (ctx.run_dir / "meta" / "forest_a_ratio_of_means.svg").read_text().startswith("<svg") and (ctx.run_dir / "meta" / "effects.csv").exists()
+
+
+def test_pooled_statements_follow_the_analysis_by_rule(tmp_path, monkeypatch):
+    """A changed extracted value moves a pooled result: the update engine brings the group's statements to the analysis
+    computed again, by rule and without the model rewording them (the one quoting the estimate is rewritten from it,
+    the other keeps its words and rests on the new result); a change from baseline is left out of a ratio; a group no
+    longer pooled is flagged; taking in a new study keeps what a statement rests on."""
+    import re as _re
+    from sragent import engine, meta
+    from sragent.stages import synthesis
+    import mock_llm
+    asked = []
+
+    def mock(messages, mode):
+        u = messages[-1]["content"]
+        if "ONE outcome group" in u:
+            m = _re.search(r"pooled ratio ([\d.]+) \(95% CI ([\d.]+) to ([\d.]+)\)", u)
+            return json.dumps({"statements": [
+                {"text": f"Treatment doubled a: ratio {m.group(1)} (95% CI {m.group(2)} to {m.group(3)}).", "cites": [], "scope": "a"},
+                {"text": "The effect on a held in every study.", "cites": [], "scope": "a"}]})
+        if "A new study was added" in u or "because an upstream output changed" in u:
+            asked.append(u)
+        return mock_llm.mock_fn(messages, mode)
+    monkeypatch.setattr(sys.modules[__name__], "mock_fn", mock)
+    field = {"name": "outcome_data", "kind": "rows", "description": "x",
+             "columns": {"family": ["a"], "nt": "number", "nc": "number", "vt": "number", "vc": "number", "st": "number",
+                         "sc": "number", "kind": ["mean"], "sk": ["SD"], "basis": ["raw", "change"]}}
+    plan = {"field": "outcome_data", "group_by": ["family"], "min_studies": 2,
+            "columns": {"treated": {"n": "nt", "value": "vt", "spread": "st"}, "control": {"n": "nc", "value": "vc", "spread": "sc"},
+                        "value_type": "kind", "spread_type": "sk", "change": {"column": "basis", "value": "change"}}}
+    ctx = make_ctx(tmp_path, extra_cfg={"topic": {"extraction_fields": [field], "meta_analysis": plan}})
+    st = ctx.store
+    mk = lambda vt, basis="raw": {"family": "a", "nt": 4, "nc": 4, "vt": vt, "vc": 1.0, "st": 0.2, "sc": 0.1, "kind": "mean", "sk": "SD", "basis": basis}
+    st.write("protocol", "protocol", {"criteria": []}, depends_on=[])
+    from sragent import graph
+    graph.sync_settings(st, ctx.cfg)
+    fdeps = list(graph.field_deps(ctx.cfg))
+    for rid, vt in (("1001", 2.0), ("1002", 2.0), ("1003", 2.0)):
+        st.write(f"rec:{rid}", "record", {"title": rid, "authors": "Kim A", "year": "2020", "pmid": rid}, depends_on=[])
+        st.write(f"screen:{rid}", "screen", {"stage": "title_abstract", "decision": "forward"}, depends_on=[f"rec:{rid}"])
+        st.write(f"elig:{rid}", "eligibility", {"stage": "full_text", "decision": "include"}, depends_on=[f"screen:{rid}"])
+        st.write(f"ext:{rid}", "extraction", {"fields": {"outcome_data": {"value": "x", "rows": [mk(vt)]}}}, depends_on=[f"elig:{rid}", *fdeps])
+    from sragent import state
+    state.set_considered(st, st.included_ids())
+    assert synthesis.synthesize(ctx) == 2
+    s1, s2 = st.get("syn:S1")["data"], st.get("syn:S2")["data"]
+    assert synthesis.reports_estimate(s1["text"], s1["pooled"]) and not synthesis.reports_estimate(s2["text"], s2["pooled"])
+    # a corrected value: the plan does it by rule, and the result is the analysis computed again
+    st.write("ext:1002", "extraction", {"fields": {"outcome_data": {"value": "x", "rows": [mk(4.0)]}}}, depends_on=["elig:1002", *fdeps])
+    p = engine.plan(ctx)
+    assert {i["node"]: i["action"] for i in p["items"] if i["type"] == "synthesis"} == {"syn:S1": "rederive", "syn:S2": "rederive"}
+    assert any(r["stage"].lower().startswith("synthesis") for r in p["cost"]["rows"])          # the check of each is counted
+    engine.execute(ctx)
+    g = next(g for g in meta.analyse(ctx)["groups"] if g["pooled"])
+    s1, s2 = st.get("syn:S1")["data"], st.get("syn:S2")["data"]
+    assert s1["text"] == synthesis.pooled_sentence(g) and s1["pooled"] == synthesis.pooled_text(g) and s1["refreshed_from"]
+    assert s2["text"] == "The effect on a held in every study." and s2["pooled"] == synthesis.pooled_text(g)
+    assert "[1002] Kim 2020: ratio 4.00" in s2["basis"] and not asked                          # no model rewording
+    assert not graph_stale(st, "syn:S1") and not graph_stale(st, "syn:S2")
+    # taking in a new study rewords a statement: it keeps the group it reports
+    synthesis.write_statements(ctx, [{"id": "S2", "text": "The effect on a held in all three studies.", "cites": ["1001"]}], "reworded")
+    assert st.get("syn:S2")["data"]["pooled"] == synthesis.pooled_text(g)
+    # change scores are left out; with too few studies left the group is not pooled and its statements are flagged
+    for rid in ("1002", "1003"):
+        st.write(f"ext:{rid}", "extraction", {"fields": {"outcome_data": {"value": "x", "rows": [mk(2.0, "change")]}}}, depends_on=[f"elig:{rid}", *fdeps])
+    assert meta.analyse(ctx)["not_used"] == {"a change from baseline (no ratio of means)": 2}
+    engine.execute(ctx)
+    for sid in ("syn:S1", "syn:S2"):
+        n = st.get(sid)
+        assert n["status"] == "active" and n["data"]["text"] != "" and \
+            [f["text"] for f in n["flags"] if f["source"] == synthesis.REFRESH_SOURCE and f["status"] == "open"] == \
+            ["Its outcome group (a) is no longer pooled: 1 study now, fewer than 2. Check the statement, or retire it."]
+    engine.execute(ctx)                                                                          # not flagged twice
+    assert sum(f["source"] == synthesis.REFRESH_SOURCE for f in st.get("syn:S1")["flags"]) == 1
+    synthesis._flag_once(st, "syn:S1", "another reason")                                         # a newer one replaces it
+    assert [f["text"] for f in st.get("syn:S1")["flags"] if f["source"] == synthesis.REFRESH_SOURCE and f["status"] == "open"] == ["another reason"]
+    # a pooled group with no statement gets one by rule; a refine rule with replace gives the label itself
+    for rid in ("1002", "1003"):
+        st.write(f"ext:{rid}", "extraction", {"fields": {"outcome_data": {"value": "x", "rows": [mk(3.0)]}}}, depends_on=[f"elig:{rid}", *fdeps])
+    for sid in ("syn:S1", "syn:S2"):
+        st.set_status(sid, synthesis.RETIRED, reason="test")
+    new = synthesis.add_pooled(ctx, "test")
+    g = next(g for g in meta.analyse(ctx)["groups"] if g["pooled"])
+    assert new == ["syn:S3"] and st.get("syn:S3")["data"]["text"] == synthesis.pooled_sentence(g) and st.get("syn:S3")["data"]["written_by_rule"]
+    assert synthesis.add_pooled(ctx, "test") == []
+    ratio = {**plan, "refine": [{"column": "family", "set": "family", "replace": True, "rules": [{"label": "a/b ratio", "pattern": "^a$"}]}]}
+    assert meta.refined(mk(2.0), ratio) == {"family": "a/b ratio"}
+
+
+def graph_stale(st, nid: str) -> bool:
+    from sragent import graph
+    return nid in graph.stale(st)
+
+
+def test_a_failed_full_text_request_is_tried_again(tmp_path, monkeypatch):
+    """Europe PMC and NCBI down while the full texts were fetched: the record is not left as having no copy; the next
+    Full texts run asks again and uses the copy."""
+    from sragent import pipeline
+    from sragent.sources import europepmc
+    from sragent.stages import screening
+    ctx = make_ctx(tmp_path, fulltexts=(), extra_cfg={"pipeline": {"fulltext": True, "open_access_lookup": False, "keep_fetched_files": False}})
+    pipeline.run(ctx, until="search")
+    monkeypatch.setattr(europepmc, "pmcid_for", lambda *a: "PMC1")
+    down = [True]
+
+    def fulltext(pmcid, maxc=400000):
+        if down[0]:
+            raise RuntimeError("HTTP 500")
+        return "## Methods\n" + "Emicizumab population PK model in 64 children. " * 80
+    monkeypatch.setattr(europepmc, "fulltext", fulltext)
+    assert screening.retrieve_one(ctx, "1001") == ("fulltext_unavailable", True)
+    ft = ctx.store.get("ft:1001")
+    assert ft["data"]["fetch_error"] and ft["data"]["kind"] == "abstract"
+    v = ft["version"]
+    assert screening.retrieve_one(ctx, "1001") == ("fulltext_unavailable", True) and ctx.store.get("ft:1001")["version"] == v
+    down[0] = False
+    assert screening.retrieve_one(ctx, "1001") == ("fulltext", True)
+    assert ctx.store.get("ft:1001")["data"]["fetch_error"] is None
+    assert screening.retrieve_one(ctx, "1001") == ("fulltext", False)                         # not fetched again
 
 
 def test_an_estimate_counts_what_a_verifier_and_a_repair_read(tmp_path):

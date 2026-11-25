@@ -8,12 +8,14 @@ Order of preference for a study with record id <rid> (the PMID whenever the reco
   5. the abstract (fallback)
 
 `needed_pdfs.csv` in the same folder lists exactly which files would help, with the expected file
-name, title, PMID and DOI, so PDFs can be collected in one go. Run `sragent pdfs` (or use the UI)
-after adding files; it converts them and re-screens / re-extracts the affected studies.
+name, title, PMID and DOI, so PDFs can be collected in one go. Files added later are found by their content
+(added_files) and read and screened at Full-text screening; a file whose first page does not carry the study's
+title is not used (title_on_page).
 """
 from __future__ import annotations
 
 import csv
+import re
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -27,15 +29,16 @@ from .. import selection
 def fulltext_dir(ctx: Ctx) -> Path:
     o = (ctx.cfg.get("pipeline") or {}).get("fulltext_dir")
     d = Path(o) if o else ctx.run_dir / "fulltext"
-    d.mkdir(parents=True, exist_ok=True)
+    if not d.is_dir():
+        d.mkdir(parents=True, exist_ok=True)
     readme = d / "README.txt"
     if not readme.exists():
         readme.write_text(
             "Put full-text PDFs here, named by record id:  <rid>.pdf   (rid = PMID when the record has one)\n"
             "Example: 30157389.pdf\n"
             "The exact file names that would help are listed in needed_pdfs.csv (column 'filename').\n"
-            "Plain-text files (<rid>.txt) are accepted too. Then run `sragent pdfs --config ...` or press\n"
-            "'Process added PDFs' in the UI.\n")
+            "Plain-text files (<rid>.txt) are accepted too. They are read and screened when Full-text screening runs\n"
+            "(`sragent run --config ... --until eligibility`, or Run on the Full-text screening page).\n")
     return d
 
 
@@ -150,6 +153,40 @@ def _parse(ctx: Ctx, path: Path) -> tuple[str, str]:
         return "", "failed"
 
 
+WRONG_PAPER_BELOW = 0.25   # share of the title's word triples found on the first pages; checked on 610 PDFs of one review
+
+
+def title_on_page(title: str, text: str) -> float | None:
+    """How much of the record's title is on the first pages of a file: the share of its word triples found there,
+    with spaces, hyphens and line breaks ignored. None when it cannot tell: a short title, or a translated one (in
+    brackets, so the paper carries another title). The paper's own title is almost always found whole; another paper
+    on the same topic shares a few phrases at most."""
+    t = title.strip()
+    if t.startswith("["):
+        return None
+    w = re.findall(r"[a-z0-9]+", t.lower())
+    grams = [g for g in (w[i] + w[i + 1] + w[i + 2] for i in range(len(w) - 2)) if len(g) >= 10]
+    if len(grams) < 2:
+        return None
+    head = re.sub(r"[^a-z0-9]", "", text[:8000].lower())
+    return sum(1 for g in grams if g in head) / len(grams)
+
+
+def wrong_paper(rec: dict, text: str, path: Path | None = None) -> bool:
+    """A PDF that is another paper (checked on PDFs only: a text file a person wrote need not carry the title): the
+    title is neither on its first pages nor in the PDF's own title (a journal's page range can begin with the end of
+    the article before it)."""
+    f = title_on_page(rec.get("title", ""), text)
+    if f is None or f >= WRONG_PAPER_BELOW:
+        return False
+    if path is not None:
+        from ..pdf import pdf_title
+        m = title_on_page(rec.get("title", ""), pdf_title(path))
+        if m is not None and m >= 0.5:
+            return False
+    return True
+
+
 def rid_of(p: Path) -> str:
     return p.stem.split("_supp")[0]
 
@@ -164,15 +201,22 @@ def fetch_one(ctx: Ctx, rid: str) -> dict:
     local = local_file(ctx, rid)
     text, kind, pmcid, origin, parser = "", "abstract", rec.get("pmcid", ""), "abstract", ""
     parse_failed = False
+    fetch_error = None          # Europe PMC and NCBI failed (server errors, no connection): tried again next time
     oa_locs: list[dict] = []
     oa_used = None
     listed_supp: list[dict] = []
+    mismatch = None
     if local is not None:
         dig = provenance.file_digest(local)
         if not any(e.get("sha256") == dig["sha256"] for e in provenance.events(ctx.run_dir)):
             provenance.record(ctx, "pdf_provision", "supplied", rid=rid, **dig)
         raw, parser = _parse(ctx, local)
-        if len(raw) > 1500:
+        if len(raw) > 1500 and local.suffix.lower() == ".pdf" and wrong_paper(rec, raw, local):
+            mismatch = {"file": local.name, "sha256": dig["sha256"],
+                        "why": f"{local.name} doesn't look like this study: its title is not on the file's first page"}
+            parser = ""
+            ctx.log(f"[fulltext] {rid}: {mismatch['why']}; the file is not used")
+        elif len(raw) > 1500:
             text, kind, origin = raw, "fulltext", f"user file {local.name}"
         else:
             parse_failed = True
@@ -187,7 +231,9 @@ def fetch_one(ctx: Ctx, rid: str) -> dict:
                 origin = f"{europepmc.LAST_SOURCE.get(pmcid, 'Europe PMC')} {pmcid}"
                 listed_supp = europepmc.LAST_SUPPLEMENTS.get(pmcid, [])
         except RuntimeError as e:
-            ctx.log(f"[fulltext] {rid}: full text not obtained from Europe PMC or NCBI ({str(e)[:160]})")
+            fetch_error = "Europe PMC and NCBI did not answer"     # the same words each time: a failure again is no new version
+            ctx.log(f"[fulltext] {rid}: full text not obtained from Europe PMC or NCBI ({str(e)[:160]}); tried again at "
+                    "the next Full texts run")
     if kind != "fulltext" and ctx.cfg["pipeline"].get("fulltext", True) and ctx.cfg["pipeline"].get("open_access_lookup", True):
         from ..sources import openalex, unpaywall
         email = contact_email(ctx)
@@ -225,7 +271,8 @@ def fetch_one(ctx: Ctx, rid: str) -> dict:
             "oa_locations": [{k: l.get(k) for k in ("url", "pdf", "host", "version", "license", "source", "download_status", "downloaded")}
                              for l in oa_locs][:10],
             "supplements_listed": listed_supp[:10], "supplements_used": supp_used,
-            "local_file": local.name if local else None}
+            "local_file": local.name if local and not mismatch else None, "file_mismatch": mismatch,
+            "fetch_error": fetch_error if kind != "fulltext" else None}
     if kind == "fulltext" and local is None:        # fetched by the agent: kept as files beside the user's PDFs
         keep_fetched_files(ctx, rid, pmcid, text, data)
     st.write(f"ft:{rid}", "fulltext", data, depends_on=[f"rec:{rid}"], reason=f"retrieved ({origin}; {parser or 'abstract'})")
@@ -251,12 +298,18 @@ def needed_pdfs(ctx: Ctx) -> list[dict]:
         else:
             continue
         rec = st.get(f"rec:{rid}")["data"]
-        oa = (st.get(f"ft:{rid}") or {}).get("data", {}).get("oa_locations") or []
+        ft = (st.get(f"ft:{rid}") or {}).get("data", {})
+        oa = ft.get("oa_locations") or []
+        mism = ft.get("file_mismatch")
+        f = local_file(ctx, rid)
+        if mism and dec == "fulltext_unavailable":
+            why = mism["why"] + "; please add the right PDF"
         out.append({"rid": rid, "filename": f"{rid}.pdf", "priority": prio, "why": why, "status": dec,
                     "open_access_url": next((l.get("pdf") or l.get("url") for l in oa if l.get("pdf") or l.get("url")), ""),
                     "pmid": rec.get("pmid", ""), "doi": rec.get("doi", ""), "title": rec.get("title", ""),
                     "year": rec.get("year", ""), "journal": rec.get("journal", ""),
-                    "present": local_file(ctx, rid) is not None, "declared_not_obtainable": rid in unavailable})
+                    "present": f is not None and not (mism and f.name == mism["file"] and content_sha(f) == mism["sha256"]),
+                    "declared_not_obtainable": rid in unavailable})
     return sorted(out, key=lambda r: (r["priority"], r["rid"]))
 
 
@@ -292,19 +345,80 @@ def content_sha(p: Path) -> str:
     return _sha(str(p), s.st_size, s.st_mtime_ns)
 
 
+def processed_files(ctx: Ctx) -> set[str]:
+    """The SHA-256 of every file read so far (provenance.jsonl records each one)."""
+    return {e["sha256"] for e in provenance.events(ctx.run_dir) if e.get("sha256")}
+
+
+def is_new_file(ctx: Ctx, rid: str, processed: set[str] | None = None) -> bool:
+    """The study has a user file that has not been read: a new file name, or content whose SHA-256 is not in
+    provenance.jsonl. Decided by content, not by the file's modification time, so copying or restoring the run
+    folder does not make read files look new. A file found to be another paper counts as read."""
+    f = local_file(ctx, rid)
+    if f is None:
+        return False
+    ft = (ctx.store.get(f"ft:{rid}") or {}).get("data", {})
+    seen = f.name in (ft.get("local_file"), (ft.get("file_mismatch") or {}).get("file"))
+    return not seen or content_sha(f) not in (processed_files(ctx) if processed is None else processed)
+
+
+def ocr_untried(ft: dict) -> bool:
+    """A supplied file that could not be read, read before text recognition was tried on it (it is read again)."""
+    from ..pdf import ocr_available
+    return bool(ft.get("parse_failed") and str(ft.get("local_file", "")).lower().endswith(".pdf")
+                and "OCR" not in (ft.get("parser") or "") and ocr_available())
+
+
 def new_local_files(ctx: Ctx) -> list[str]:
-    """Record ids with a user file that has not been processed yet: a new file name, or content whose SHA-256
-    is not in provenance.jsonl (every processed file is recorded there). Decided by content, not by the file's
-    modification time, so copying or restoring the run folder does not make processed files look new."""
+    """Record ids with a user file that has not been read yet (is_new_file)."""
+    processed = processed_files(ctx)
+    return [n["id"].split(":", 1)[1] for n in ctx.store.by_type("record") if is_new_file(ctx, n["id"].split(":", 1)[1], processed)]
+
+
+def added_files(ctx: Ctx) -> dict:
+    """The files in the full-text folder, as the Overview and the Full texts page show them (no model calls):
+      new       record ids of forwarded studies whose file is new (read and screened at Full-text screening)
+      ignored   new files that no forwarded study uses: no record with that name, or a study excluded at
+                title/abstract (or not screened yet), so a wrong name is easy to spot
+      wrong     forwarded studies whose file is another paper (its title is not on the first page): not used, or in
+                use when it was read before this check (full-text screening then reads it again, and stops using it)
+    Supplements (<rid>_supp*) belong to their study and are not listed."""
     st = ctx.store
-    processed = {e["sha256"] for e in provenance.events(ctx.run_dir) if e.get("sha256")}
-    out = []
+    processed = processed_files(ctx)
+    names = {}
     for n in st.by_type("record"):
         rid = n["id"].split(":", 1)[1]
-        f = local_file(ctx, rid)
-        if f is None:
+        names[rid] = rid
+        pm = n["data"].get("pmid")
+        if pm:
+            names.setdefault(pm, rid)
+    new, ignored, wrong = [], [], []
+    d = fulltext_dir(ctx)
+    for p in sorted(d.iterdir()):
+        if not p.is_file() or p.suffix.lower() not in (".pdf", ".txt") or "_supp" in p.stem or p.name == "README.txt" \
+                or not p.stat().st_size:
             continue
-        ft = (st.get(f"ft:{rid}") or {}).get("data", {})
-        if ft.get("local_file") != f.name or content_sha(f) not in processed:
-            out.append(rid)
-    return out
+        rid = names.get(p.stem)
+        if rid is None:
+            if content_sha(p) not in processed:
+                ignored.append({"file": p.name, "why": "no study in this review has that name"})
+            continue
+        if local_file(ctx, rid) != p or not is_new_file(ctx, rid, processed):
+            continue
+        if not selection.forwarded(st, rid):
+            why = "the study was excluded at title/abstract" if st.get(f"screen:{rid}") else "the study is not screened yet"
+            ignored.append({"file": p.name, "rid": rid, "why": why})
+        else:
+            new.append(rid)
+    for n in st.by_type("fulltext"):
+        f, rid = n["data"], n["id"].split(":", 1)[1]
+        if rid in new or not selection.forwarded(st, rid):
+            continue
+        if f.get("file_mismatch"):
+            wrong.append({"rid": rid, "file": f["file_mismatch"]["file"], "why": f["file_mismatch"]["why"], "used": False})
+        elif str(f.get("local_file") or "").lower().endswith(".pdf") and \
+                wrong_paper((st.get(f"rec:{rid}") or {}).get("data", {}), f.get("text", ""), d / f["local_file"]):
+            wrong.append({"rid": rid, "file": f["local_file"], "used": True,     # read before this check existed
+                          "why": f"{f['local_file']} doesn't look like this study: its title is not on the file's first page. "
+                                 "It is in use; replace it with the right PDF"})
+    return {"new": new, "ignored": ignored, "wrong": wrong}

@@ -132,8 +132,8 @@ def refine_query(ctx: Ctx, protocol: dict, query: str, instruction: str) -> dict
     m = strategy_meta(st)
     cur = count(ctx, query)
     out = ctx.writer.chat(ctx.msgs(prompts.SEARCH_REFINE.format(
-        protocol=protocol_brief(protocol), current=query, current_count=cur.get("count", "?"), instruction=instruction)),
-        tag="search_refine")
+        protocol=protocol_brief(protocol), synonyms=_syn_lines(protocol), current=query, current_count=cur.get("count", "?"),
+        instruction=instruction)), tag="search_refine")
     new_q = str(out.get("query") or query)
     res = {"query": new_q, "explanation": str(out.get("explanation") or ""), **count(ctx, new_q)}
     m["chat"].append({"role": "user", "text": instruction})
