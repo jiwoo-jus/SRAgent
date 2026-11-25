@@ -462,8 +462,8 @@ Return JSON: {{"suspects": [{{"id": str, "why": str}}]}}
 Rules: list a value only for a reason you can state from the values themselves: a unit or scale unlike the others for
 the same measure (mg and g, a percentage and a fraction), a magnitude far from the others, a group size or count that
 cannot be right, treated and control that look swapped, a direction or p value that contradicts the numbers. Studies
-that differ in design, population or dose are not errors. "why" is one sentence. An empty list is a good answer. Each
-value listed is read again against its paper."""
+that differ in design, population or dose are not errors, and a value you find plausible or not contradictory is not
+listed. "why" is one sentence. An empty list is a good answer. Each value listed is read again against its paper."""
 
 AUDIT_EXTRACT_VERIFY = """An audit across studies doubts one value extracted for a systematic review. Read the paper and
 settle it.

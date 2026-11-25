@@ -36,6 +36,11 @@ FATAL_ERRORS = ("insufficient_quota", "credit_balance", "credit balance", "inval
 BUDGET_STOP = 3   # exit code of a job stopped by a limit of budget: (the web interface offers to raise it and resume)
 
 
+def money(v: float) -> str:
+    """US dollars as a limit reads: cents, or the exact amount below ten cents ($0.005)."""
+    return f"${v:.2f}" if v >= 0.1 or round(v, 2) == v else f"${v:.4f}".rstrip("0")
+
+
 class BudgetExceeded(RuntimeError):
     """A limit of `budget:` is reached: the total (`stage` None) or one stage's. The job stops cleanly; what it finished
     is saved, and run again after the limit is raised it continues."""
@@ -124,17 +129,33 @@ class CostTracker:
             e = None
             lim = self.stage_limits.get(stage) if stage else None
             if self.spent >= self.budget:
-                e = BudgetExceeded(f"The total budget of ${self.budget:.2f} is used up (spent ${self.spent:.4f}).",
+                e = BudgetExceeded(f"The total budget of {money(self.budget)} is used up (spent ${self.spent:.4f}).",
                                    None, self.budget, self.spent)
             elif lim is not None and self.by_stage.get(stage, 0.0) >= lim:
                 from .stagespec import label
-                e = BudgetExceeded(f"{label(stage)} reached its limit of ${lim:.2f} (spent ${self.by_stage.get(stage, 0.0):.4f}).",
+                e = BudgetExceeded(f"{label(stage)} reached its limit of {money(lim)} (spent ${self.by_stage.get(stage, 0.0):.4f}).",
                                    stage, lim, self.by_stage.get(stage, 0.0))
             if e is None:
                 return
-            if self.log_path:
-                self.log_path.with_name("budget_stop.json").write_text(json.dumps(e.record()))
-            raise e
+            self._stop(e)
+
+    def hold(self, stage: str | None, waiting: int):
+        """A batch the budget had room for only in part: the rest is not asked live at full price; the job stops as
+        at a limit, and run again after the limit is raised the requests that waited go in the next batch."""
+        from .stagespec import label
+        with self.lock:
+            lim = self.stage_limits.get(stage) if stage else None
+            spent = self.by_stage.get(stage, 0.0) if lim is not None else self.spent
+            where = f"{label(stage)} has room left under its limit of {money(lim)}" if lim is not None and \
+                lim - spent <= self.budget - self.spent else f"the total budget of {money(self.budget)} has room left"
+            self._stop(BudgetExceeded(f"{waiting} batch request(s) wait: {where} for only part of the batch "
+                                      f"(spent ${spent:.4f}).", stage if lim is not None else None,
+                                      lim if lim is not None else self.budget, spent))
+
+    def _stop(self, e: "BudgetExceeded"):
+        if self.log_path:
+            self.log_path.with_name("budget_stop.json").write_text(json.dumps(e.record()))
+        raise e
 
     def add(self, stage: str | None, role: str, model: str, tag: str, pin: int, pout: int, cost: float,
             seconds: float, cached: bool, *, endpoint: str | None = None, provider: str | None = None, batch: bool = False):
@@ -517,11 +538,11 @@ class LLM:
         return self.provider == "anthropic" and bool(self.cache) and self.cache_read
 
     def batch_prefill(self, prompts: list[tuple[list[dict], str]], pending: Path, log: Callable[[str], None],
-                      schema: dict | None = None) -> None:
+                      schema: dict | None = None) -> int:
         """Ask these prompts ((messages, tag)) in one batch and put the answers in the cache, under the keys chat() looks
         up: the normal calls then find them there. A prompt with no good answer is simply not cached and is asked live.
-        Only as many as the budget has room for are sent. `pending` names the batch until its answers are in, so a
-        job stopped while waiting collects it next time instead of paying twice."""
+        Only as many as the budget has room for are sent; returns how many were held back. `pending` names the batch
+        until its answers are in, so a job stopped while waiting collects it next time instead of paying twice."""
         self.batch_collect(pending, log)
         temperature, max_tokens = self.c["temperature"], self.c["max_tokens"]
         todo: dict[str, tuple[list[dict], str]] = {}
@@ -532,18 +553,24 @@ class LLM:
         room = self.tracker.room(self.stage)   # the total's and this stage's
         n = sum(len(str(m["content"])) for ms, _ in todo.values() for m in ms) / 4 / max(1, len(todo))    # tokens per prompt
         each = self._cost(int(n), self._batch_out) * BATCH_DISCOUNT
+        held = 0
         if each and room / each < len(todo):
             fits = max(0, int(room / each))
             log(f"[batch] the budget has room for about {fits} of {len(todo)} requests; the rest wait")
-            todo = dict(list(todo.items())[:fits])
+            held, todo = len(todo) - fits, dict(list(todo.items())[:fits])
         if not todo:
-            return
+            return held
         extra = self.c.get("extra_body") or {}
         requests = [{"custom_id": k, "params": {**self._anthropic_params(ms, True, max_tokens, schema), **extra}} for k, (ms, _) in todo.items()]
         batch = self.client.with_options(max_retries=5).messages.batches.create(requests=requests)
         pending.write_text(json.dumps({"id": batch.id, "tags": {k: t for k, (_, t) in todo.items()}}))
         log(f"[batch] {len(requests)} requests sent to {self.name} as {batch.id}; half price, usually within the hour")
         self.batch_collect(pending, log)
+        return held
+
+    def answered(self, messages: list[dict]) -> bool:
+        """Whether chat() would find this prompt's answer in the cache (a batch answer, or an earlier call)."""
+        return self.cache is not None and self.cache.get(self._key(messages, True, self.c["temperature"], self.c["max_tokens"])) is not None
 
     def batch_collect(self, pending: Path, log: Callable[[str], None], poll: float = 30.0) -> None:
         """Wait for the pending batch, if there is one, and take its answers: paid, recorded, and cached when usable."""

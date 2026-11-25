@@ -361,6 +361,36 @@ new ones. Texts the agent fetched itself aren't screened by it. Replacement:
 | 30 | Add `contact_email` to the benchmark, to recover the 8 missing full texts | Not the cause (2026-11-18): see below |
 | 31 | Final end-to-end run after the changes; include a criteria edit partway through, a stop and a Resume, and an added PDF | About $1 with a low-cost model on the benchmark sample |
 
+**Status (2026-11-25): 27, 28 and 31 done in one run** (`configs/benchmark/emicizumab_pk/check31_humanloop.yaml`,
+`runs/benchmark/emicizumab_pk/check31_humanloop`): one low-cost model at low effort for every stage and role, every
+record, human in the loop with the person's steps made by operations, `batch_stages: [screen, eligibility]`,
+`stage_audits: [screen, extract]`. Cost $0.28 (estimate before the run $0.16, range $0.10-0.26, sized from defaults:
+the papers and the long-paper parts and merges were larger than the defaults).
+
+- Stop and resume: title/abstract screening with a limit of $0.005 sent a batch of the 11 requests it had room for
+  and stopped at the limit (exit 3, `budget_stop.json`); raised, the run sent the 35 still waiting in the next batch
+  and went on. **Found and fixed:** after a batch the budget had cut short, the held-back requests were asked live at
+  full price until the limit stopped them (16 calls here); now the answered ones are processed and the job stops
+  (`CostTracker.hold`), so they wait for the next batch. A limit under ten cents is shown exactly ($0.005, was $0.01).
+- 28, batches: 46 title/abstract and 27 full-text requests went as batches at half price, every answer usable.
+  The re-assessment after the criteria edit (54 calls, through the update engine) is not batched.
+- 27, structured replies: no unusable reply in the whole run (no bad_replies.jsonl). The API refused this review's
+  extraction schema ("compiled grammar is too large"); the call fell back to plain JSON mode as designed, 8 times
+  (one per parallel call before the first refusal was known; a 400 is not charged).
+- Criteria edit partway: I1 reworded after title/abstract screening, `reassess_excluded: needed`; the preview said
+  "247 title/abstract decisions brought up to date (54 model calls, about $0.01)"; the protocol was approved again
+  and 54 decisions re-assessed.
+- Added PDFs: 13 PDFs copied into `fulltext/` for forwarded studies without a full text (all noticed, none ignored
+  or taken for another paper) were read and screened at the next full-text screening (10 included).
+- Stage audits: screening audited 24 exclusions in two runs, 1 suspect, forwarded by the second reading. Extraction
+  audited 17 studies, 21 suspects; read against the paper: 12 correct, 7 wrong, 2 unclear (9 flags for a person). The
+  flags found real problems (a population recorded as healthy volunteers for a hemophilia A study, a dose that does not
+  match the label regimen, a sample size given two ways); about 6 suspects were values the auditor itself called
+  plausible, so the prompt now leaves those out. `AUDIT_EXTRACT_SUSPECTS` is now the measured 1.2 per study.
+- Screening against the known answers: 13 of 15 included (17 included in all). Missed: 26626991 (the first-in-human
+  ACE910 study: the screener did not know ACE910 is emicizumab, as `validate_terms` was off in this run file, so no
+  validated synonyms were given) and 29171814 (a correspondence letter, as in check 29).
+
 **Check 29 (2026-11-18).** The two low-cost benchmark run files that differ only in `verify_screening_blind`
 (`configs/benchmark/emicizumab_pk/*_anchored_agentonly.yaml`, `*_blind_agentonly.yaml`) were run with
 every record (no `max_records`), `verify_screening: all` (every title/abstract exclusion and every full-text decision
@@ -428,7 +458,7 @@ and sFlt-1/PlGF (cells and clinical trials) as the first outcome groups to pool.
 
 ## Order
 
-**A → B → C → D → E → F → G → H → I**; J ran alongside: J1-J6 done; what is left is under J5, "Still to do". A to F are done; G is next (checks that cost a little: your go first).
+**A → B → C → D → E → F → G → H → I**; J ran alongside: J1-J6 done; what is left is under J5, "Still to do". A to G are done; H is next.
 
 | Dependency | Why |
 |---|---|

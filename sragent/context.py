@@ -186,7 +186,12 @@ class Ctx:
         pending, out = self.run_dir / f"pending_batch_{stage}.json", []
         for i in range(0, len(items), self.BATCH_SIZE):
             part = items[i:i + self.BATCH_SIZE]
-            llm.batch_prefill([p for p in map(prompt_of, part) if p], pending, self.log, schema)
+            prompts = [prompt_of(x) for x in part]
+            held = llm.batch_prefill([p for p in prompts if p], pending, self.log, schema)
+            if held:     # the budget had room for part of the batch: the answered ones now, the rest wait (no live calls)
+                out += self.map(fn, [x for x, p in zip(part, prompts) if not p or llm.answered(p[0])])
+                self.save()
+                self.hub.tracker.hold(llm.stage, held)
             out += self.map(fn, part)
         return out
 

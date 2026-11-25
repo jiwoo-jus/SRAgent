@@ -53,8 +53,9 @@ CONFLICT_RATE = 0.17    # share of full-text decisions the screener's overall an
 SNOWBALL_PER_SEED = 6   # candidates citation chasing adds per included study (64/13 and 115/15 in the benchmark runs)
 N_STATEMENTS = 8        # statements per synthesis (the prompt asks for 5 to 10)
 RECHECK_RATE = 0.15     # share of extractions that raise an eligibility doubt the verifier reads (3/19 in the v2 run)
-AUDIT_SCREEN_SUSPECTS = 0.05   # share of audited title/abstract exclusions the audit doubts (a guess until measured)
-AUDIT_EXTRACT_SUSPECTS = 0.3   # doubted values per audited study (a guess until measured)
+AUDIT_SCREEN_SUSPECTS = 0.05   # share of audited title/abstract exclusions the audit doubts (check 31: 1 of 24)
+AUDIT_EXTRACT_SUSPECTS = 1.2   # doubted values per audited study (check 31: 21 for 17 studies, before the prompt
+                               #   was told to leave out values it finds plausible)
 REPAIR_RATE = 0.9       # share of statements the self-check faults and the repair round rewrites (8/10 in the v2 run; 48/54
                         #   on the aspirin review, where every faulted statement cost one rewrite by the synthesis writer and one more check)
 STATEMENTS_PER_GROUP = 2  # a review with a meta-analysis plan: statements per pooled group (aspirin review: 54 from 26 + 1 calls)

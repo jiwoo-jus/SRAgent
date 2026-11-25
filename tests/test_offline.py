@@ -788,8 +788,33 @@ def test_a_batch_sends_only_what_the_budget_has_room_for(tmp_path, monkeypatch):
     llm = ctx.hub.model("screen")
     fake = llm.client = FakeBatches(lambda p: "{}")
     ctx.hub.tracker.spent = 1.0 - llm._cost(1000, 1500) * 0.5 * 1.5        # room for one and a half requests
-    llm.batch_prefill([([{"role": "user", "content": "y" * 4000 + str(i)}], f"u{i}") for i in range(3)], Path(ctx.run_dir / "p.json"), ctx.log)
+    assert llm.batch_prefill([([{"role": "user", "content": "y" * 4000 + str(i)}], f"u{i}") for i in range(3)], Path(ctx.run_dir / "p.json"), ctx.log) == 2
     assert len(fake.sent[0]) == 1
+
+
+def test_batch_requests_the_budget_holds_back_are_not_asked_live(tmp_path, monkeypatch):
+    """A stage limit with room for part of the batch: the answered records are screened, the others wait (no live call
+    at full price) and the job stops as at a limit; raised, the next run sends them in the next batch."""
+    import pytest
+    from sragent import pipeline
+    from sragent.llm import BudgetExceeded
+    ctx = _batch_ctx(tmp_path, monkeypatch)
+    llm = ctx.hub.model("screen")
+    fake = llm.client = FakeBatches(lambda p: mock_fn(p["messages"], "json"))
+    pipeline.run(ctx, until="search")
+    live = []
+    real = llm._anthropic_call
+    monkeypatch.setattr(llm, "_anthropic_call", lambda *a, **k: live.append(1) or real(*a, **k))
+    tr = ctx.hub.tracker
+    tr.stage_limits["screen"] = tr.by_stage.get("screen", 0.0) + llm._cost(1000, 1500) * 0.5 * 1.5    # room for one
+    with pytest.raises(BudgetExceeded, match="batch request\\(s\\) wait"):
+        pipeline.run(ctx, until="screen")
+    assert [len(s) for s in fake.sent] == [1] and not live
+    assert len([n for n in ctx.store.by_type("screen")]) == 1                         # the one answered is screened
+    assert json.loads((ctx.run_dir / "budget_stop.json").read_text())["stage"] == "screen"
+    tr.stage_limits["screen"] = None
+    pipeline.run(ctx, until="screen")                                                 # raised: the rest in one batch
+    assert [len(s) for s in fake.sent] == [1, 3] and not live and len(ctx.store.by_type("screen")) == 4
 
 
 def test_bulk_prompts_ask_for_their_json_shape(tmp_path, monkeypatch):
