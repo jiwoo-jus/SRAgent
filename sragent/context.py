@@ -184,7 +184,11 @@ class Ctx:
         always and finds its answers in the cache. Otherwise this is ctx.map."""
         items = list(items)
         llm = self.hub.model(stage)
-        if stage not in (self.cfg["pipeline"].get("batch_stages") or []) or not llm.can_batch:
+        if stage not in (self.cfg["pipeline"].get("batch_stages") or []):
+            return self.map(fn, items)
+        why = llm.batch_unavailable()
+        if why:          # asked for, but not possible with this model: said, then normal calls at full price
+            self.log(f"[batch] {stage} is in pipeline.batch_stages, but {llm.name} sends no batches ({why}); normal calls")
             return self.map(fn, items)
         pending, out = self.run_dir / f"pending_batch_{stage}.json", []
         for i in range(0, len(items), self.BATCH_SIZE):

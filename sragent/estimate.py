@@ -292,7 +292,8 @@ def estimate_stages(calls: dict, cfg: dict, hist: dict | None = None, measured: 
         c = model_for(cfg, *ROW_CELL.get(stage, ("feedback", "writer")))
         e = estimate({stage: n}, c.get("model"), c.get("pricing") or {}, c.get("reasoning_effort"), hist, measured)
         cell = ROW_CELL.get(stage, ("feedback", "writer"))
-        half = cell[1] == "writer" and cell[0] in (cfg["pipeline"].get("batch_stages") or []) and c.get("provider") == "anthropic"
+        from .llm import batch_capable
+        half = cell[1] == "writer" and cell[0] in (cfg["pipeline"].get("batch_stages") or []) and batch_capable(c.get("provider") or "")
         for r in e["rows"]:
             r["model"], r["effort"] = c.get("model"), c.get("reasoning_effort") or "default"
             r["usd"] = round(r["usd"] * (0.5 if half else 1), 3)

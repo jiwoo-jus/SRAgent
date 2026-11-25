@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
+gemini-batch = ["google-genai>=1.0"]   # batches for the gemini provider: the input file and the results go through it
 
 [project.scripts]
 sragent = "sragent.cli:main"

@@ -3918,3 +3918,110 @@ def test_the_feedback_agent_reads_sources_and_the_search_session_tries_queries(t
     assert r["ok"] and r["tried"][0]["query"] == "emicizumab[tiab] AND child*[tiab]" and r["tried"][0]["result"].startswith("33 records")
     m = state.strategy(ctx.store)
     assert m["chat"][-1]["tried"] and m["draft"]["query"] == r["query"] and not m.get("confirmed")
+
+
+class FakeOpenAI:
+    """The chat-completions, files and Batch API of an OpenAI-style client (also Gemini's compatible endpoint)."""
+
+    def __init__(self, refuse_schema: bool = False):
+        from types import SimpleNamespace as NS
+        self.NS, self.live, self.files_in, self.batches_sent, self.refuse_schema = NS, [], {}, [], refuse_schema
+        self.chat = NS(completions=NS(create=self._create))
+        self.files = NS(create=self._file, content=lambda fid: NS(text=self.out[fid]))
+        self.batches = NS(create=self._batch, retrieve=lambda bid: NS(status="completed", output_file_id=f"out-{bid}",
+                                                                      request_counts=NS(total=1, completed=1, failed=0)))
+        self.out = {}
+
+    def with_options(self, **kw):
+        return self
+
+    def _reply(self, messages):
+        NS = self.NS
+        return NS(choices=[NS(message=NS(content=mock_fn(messages, "json")), finish_reason="stop")],
+                  usage=NS(prompt_tokens=1000, completion_tokens=500, total_tokens=1500))
+
+    def _create(self, **kw):
+        self.live.append(kw)
+        if self.refuse_schema and kw.get("response_format", {}).get("type") == "json_schema":
+            raise RuntimeError("Error code: 400 - Invalid schema for response_format 'reply': not supported")
+        return self._reply(kw["messages"])
+
+    def _file(self, file, purpose):
+        self.files_in[f"file-{len(self.files_in) + 1}"] = file[1].decode()
+        return self.NS(id=f"file-{len(self.files_in)}")
+
+    def _batch(self, input_file_id, endpoint, completion_window):
+        assert endpoint == "/v1/chat/completions" and completion_window == "24h"
+        bid = f"batch_{len(self.batches_sent) + 1}"
+        rows = [json.loads(l) for l in self.files_in[input_file_id].splitlines() if l.strip()]
+        self.batches_sent.append(rows)
+        self.out[f"out-{bid}"] = "\n".join(json.dumps({"custom_id": r["custom_id"], "response": {"status_code": 200, "body": {
+            "choices": [{"message": {"content": mock_fn(r["body"]["messages"], "json")}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1000, "completion_tokens": 500, "total_tokens": 1500}}}}) for r in rows)
+        return self.NS(id=bid)
+
+
+def test_openai_and_gemini_ask_for_the_reply_shape_and_send_batches(tmp_path, monkeypatch):
+    """Chunk I: on openai and gemini the per-record prompts ask for their JSON shape (a strict json_schema), a shape
+    the API refuses is asked in plain JSON mode from then on; batch stages go through the Batch API at half price
+    (gemini: its OpenAI-compatible batches, the file through google-genai); a model that cannot batch says so in the
+    log and makes normal calls."""
+    import types as _types
+    from sragent import pipeline
+    from sragent.llm import batch_capable
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
+    # live, openai: the screening reply's shape as a strict json_schema; without a schema, JSON mode
+    (tmp_path / "live").mkdir()
+    ctx = make_ctx(tmp_path / "live", extra_cfg={"models": {"screen": {"writer": "gpt-6.1-sol"}, "search": {"writer": "gpt-6.1-sol"}}})
+    fake = ctx.hub.model("screen").client = FakeOpenAI()
+    ctx.hub.model("search").client = fake
+    pipeline.run(ctx, until="screen")
+    shapes = [kw["response_format"] for kw in fake.live]
+    rf = next(s for s in shapes if s["type"] == "json_schema")
+    assert rf["json_schema"]["strict"] and rf["json_schema"]["schema"]["properties"]["decision"] and {"type": "json_object"} in shapes
+    # a refused shape: asked again in plain JSON mode, and not sent for that tag again
+    (tmp_path / "refuse").mkdir()
+    ctx = make_ctx(tmp_path / "refuse", extra_cfg={"models": {"screen": {"writer": "gpt-6.1-sol"}}})
+    fake = ctx.hub.model("screen").client = FakeOpenAI(refuse_schema=True)
+    pipeline.run(ctx, until="screen")
+    kinds = [kw["response_format"]["type"] for kw in fake.live]
+    assert kinds.count("json_schema") <= ctx.cfg["llm_defaults"]["concurrency"] and kinds[-1] == "json_object" and ctx.store.get("screen:1001")
+    # a batch on openai: one JSONL file of chat completions, answers at half price, decisions as a normal run
+    (tmp_path / "batch").mkdir()
+    ctx = make_ctx(tmp_path / "batch", extra_cfg={"pipeline": {"batch_stages": ["screen"]}, "models": {"screen": {"writer": "gpt-6.1-sol"}}})
+    fake = ctx.hub.model("screen").client = FakeOpenAI()
+    pipeline.run(ctx, until="screen")
+    rows = [json.loads(l) for l in (ctx.run_dir / "usage.jsonl").read_text().splitlines() if '"screen_title_abstract"' in l]
+    assert len(fake.batches_sent) == 1 and len(fake.batches_sent[0]) == 4 and not fake.live
+    assert fake.batches_sent[0][0]["body"]["response_format"]["type"] == "json_schema"
+    assert all(r["usd"] == round((1000 * 2.0 + 500 * 10.0) / 1e6 / 2, 6) for r in rows if r.get("batch")) and len([r for r in rows if r.get("batch")]) == 4
+    assert all(ctx.store.get(f"screen:{r}") for r in ("1001", "1002", "1003", "1004"))
+    # gemini without google-genai: said in the log, normal calls
+    if not batch_capable("gemini"):
+        (tmp_path / "gem").mkdir()
+        ctx = make_ctx(tmp_path / "gem", extra_cfg={"pipeline": {"batch_stages": ["screen"]}, "models": {"screen": {"writer": "gemini-3.8-flash"}}})
+        fake = ctx.hub.model("screen").client = FakeOpenAI()
+        pipeline.run(ctx, until="screen")
+        assert not fake.batches_sent and fake.live
+        assert "gemini:gemini-3.8-flash sends no batches (the google-genai package is not installed" in (ctx.run_dir / "run.log").read_text()
+    # gemini with google-genai (a stand-in here): the file goes up and the results come down through it
+    uploads = {}
+    up = lambda file, config: (uploads.__setitem__(f"files/{len(uploads) + 1}", file.read().decode()), _types.SimpleNamespace(name=f"files/{len(uploads)}"))[1]
+    genai = _types.ModuleType("google.genai")
+    holder = {}
+    genai.Client = lambda api_key: _types.SimpleNamespace(files=_types.SimpleNamespace(
+        upload=up, download=lambda file: holder["fake"].out[file].encode()))
+    gtypes = _types.ModuleType("google.genai.types")
+    gtypes.UploadFileConfig = lambda **kw: kw
+    genai.types = gtypes
+    import google
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", gtypes)
+    monkeypatch.setattr(google, "genai", genai, raising=False)
+    (tmp_path / "gem2").mkdir()
+    ctx = make_ctx(tmp_path / "gem2", extra_cfg={"pipeline": {"batch_stages": ["screen"]}, "models": {"screen": {"writer": "gemini-3.8-flash"}}})
+    fake = holder["fake"] = ctx.hub.model("screen").client = FakeOpenAI()
+    fake.files_in = uploads                     # the batch reads the uploaded file
+    pipeline.run(ctx, until="screen")
+    assert len(fake.batches_sent) == 1 and len(fake.batches_sent[0]) == 4 and not fake.live and uploads

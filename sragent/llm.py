@@ -79,7 +79,7 @@ class QuotaExhausted(RuntimeError):
     """The provider's daily quota for a model is used up: stop now (retrying cannot help today)."""
 
 
-BATCH_DISCOUNT = 0.5    # Message Batches: half the price of every token
+BATCH_DISCOUNT = 0.5    # batches (anthropic, openai, gemini): half the price of every token
 
 
 class CostTracker:
@@ -292,6 +292,7 @@ class LLM:
                  stage: str | None = None, role: str = "writer"):
         self.stage, self.role = stage, role     # what its calls are booked to (usage.jsonl); role also routes local endpoints
         self.c = c
+        self._config_dir = cfg.get("_config_dir")
         self.provider = self.c["provider"]
         if self.provider not in {"openai", "gemini", "anthropic", "local", "mock"}:
             raise ValueError(f"Unsupported API provider: {self.provider}")
@@ -392,7 +393,9 @@ class LLM:
                 continue
             except Exception as e:  # network / rate limit / server errors
                 last_err, unusable = e, False
-                if schema is not None and any(k in str(e).lower() for k in ("too complex", "compilation", "compiled grammar")):
+                low = str(e).lower()
+                if schema is not None and (any(k in low for k in ("too complex", "compilation", "compiled grammar")) or
+                                           ("schema" in low and any(k in low for k in ("invalid", "unsupported", "not supported")))):
                     # the API could not compile the reply's JSON shape (a wide rows item, say): ask again in plain JSON
                     # mode, whose prompt describes the same shape; the reply is checked as before (no charge for a 400)
                     print(f"[llm] {self.name}: structured output refused ({str(e)[:160]}); asking in plain JSON mode (tag={tag})", flush=True)
@@ -576,23 +579,7 @@ class LLM:
             return text, sum(len(m["content"]) // 4 for m in messages), len(text) // 4
         if self.provider == "anthropic":
             return self._anthropic_call(messages, json_out, max_tokens, schema)
-        kw: dict[str, Any] = {"model": self.model, "messages": messages}
-        reasoning = self.c.get("reasoning_effort")
-        if self.provider == "openai" and reasoning:
-            kw["reasoning_effort"] = reasoning
-            kw["max_completion_tokens"] = max_tokens
-        elif self.provider == "openai":
-            kw["max_completion_tokens"] = max_tokens
-            kw["temperature"] = temperature
-        else:
-            kw["max_tokens"] = max_tokens
-            kw["temperature"] = temperature
-            if self.provider == "gemini" and reasoning:
-                kw["reasoning_effort"] = reasoning  # Gemini OpenAI-compat: low | medium | high
-        if json_out and self.c.get("json_mode", True):
-            kw["response_format"] = {"type": "json_object"}
-        if self.c.get("extra_body"):
-            kw["extra_body"] = self.c["extra_body"]
+        kw = self._openai_params(messages, json_out, max_tokens, temperature, schema)
         try:
             r = self.client.chat.completions.create(**kw)
         except Exception as e:
@@ -611,6 +598,29 @@ class LLM:
             raise Truncated(f"{self.name}: reply cut off at {max_tokens} output tokens", pin, pout)
         return text, pin, pout
 
+    def _openai_params(self, messages, json_out, max_tokens, temperature, schema=None) -> dict[str, Any]:
+        """A chat-completions request (openai, gemini): the reply's JSON shape as a strict json_schema when a schema is
+        given (schemas.py: every property required, no other properties), else JSON mode."""
+        kw: dict[str, Any] = {"model": self.model, "messages": [{"role": m["role"], "content": m["content"]} for m in messages]}
+        reasoning = self.c.get("reasoning_effort")
+        if self.provider == "openai" and reasoning:
+            kw["reasoning_effort"] = reasoning
+            kw["max_completion_tokens"] = max_tokens
+        elif self.provider == "openai":
+            kw["max_completion_tokens"] = max_tokens
+            kw["temperature"] = temperature
+        else:
+            kw["max_tokens"] = max_tokens
+            kw["temperature"] = temperature
+            if self.provider == "gemini" and reasoning:
+                kw["reasoning_effort"] = reasoning  # Gemini OpenAI-compat: low | medium | high
+        if json_out and self.c.get("json_mode", True):
+            kw["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema, "strict": True}} \
+                if schema else {"type": "json_object"}
+        if self.c.get("extra_body"):
+            kw["extra_body"] = self.c["extra_body"]
+        return kw
+
     def _anthropic_params(self, messages, json_out, max_tokens, schema=None) -> dict[str, Any]:
         system, msgs = _to_anthropic(messages)
         if json_out and self.c.get("json_mode", True):
@@ -625,10 +635,22 @@ class LLM:
             kw["output_config"] = config
         return kw
 
-    # ---- Anthropic Message Batches: half price, answers within the hour as a rule (at most 24 hours)
+    # ---- Batches: half the price of every token, answers within 24 hours (usually much sooner). anthropic: Message
+    # Batches; openai: the Batch API (a JSONL file of chat completions); gemini: the same requests through its
+    # OpenAI-compatible batches, whose input file is uploaded and whose results are read with the google-genai SDK.
+    def batch_unavailable(self) -> str:
+        """Why this model cannot send batches ('' when it can)."""
+        if not self.cache or not self.cache_read:
+            return "answers are not read from the cache in this job"
+        if batch_capable(self.provider):
+            return ""
+        if self.provider == "gemini":
+            return "the google-genai package is not installed (pip install google-genai)"
+        return f"provider {self.provider} has no batch API"
+
     @property
     def can_batch(self) -> bool:
-        return self.provider == "anthropic" and bool(self.cache) and self.cache_read
+        return not self.batch_unavailable()
 
     def batch_prefill(self, prompts: list[tuple[list[dict], str]], pending: Path, log: Callable[[str], None],
                       schema: dict | None = None) -> int:
@@ -653,14 +675,46 @@ class LLM:
             held, todo = len(todo) - fits, dict(list(todo.items())[:fits])
         if not todo:
             return held
-        extra = self.c.get("extra_body") or {}
-        requests = [{"custom_id": k, "params": {**self._anthropic_params(ms, True, max_tokens, schema), **extra}} for k, (ms, _) in todo.items()]
-        batch = self.client.with_options(max_retries=5).messages.batches.create(requests=requests)
-        pending.write_text(json.dumps({"id": batch.id, "tags": {k: t for k, (_, t) in todo.items()},
+        if self.provider in ("anthropic", "openai") and not self.c.get("json_mode", True):
+            schema = None
+        if schema is not None and any(t in self._plain_json for _, t in todo.values()):
+            schema = None                      # the API refused this shape before: plain JSON mode
+        batch_id = (self._anthropic_batch(todo, max_tokens, schema) if self.provider == "anthropic"
+                    else self._openai_batch(todo, max_tokens, temperature, schema))
+        pending.write_text(json.dumps({"id": batch_id, "provider": self.provider, "tags": {k: t for k, (_, t) in todo.items()},
                                        "prompts": {k: prompt_of(ms) for k, (ms, _) in todo.items()}}))
-        log(f"[batch] {len(requests)} requests sent to {self.name} as {batch.id}; half price, usually within the hour")
+        log(f"[batch] {len(todo)} requests sent to {self.name} as {batch_id}; half price, usually within the hour")
         self.batch_collect(pending, log)
         return held
+
+    def _anthropic_batch(self, todo: dict, max_tokens: int, schema) -> str:
+        extra = self.c.get("extra_body") or {}
+        requests = [{"custom_id": k, "params": {**self._anthropic_params(ms, True, max_tokens, schema), **extra}} for k, (ms, _) in todo.items()]
+        return self.client.with_options(max_retries=5).messages.batches.create(requests=requests).id
+
+    def _openai_batch(self, todo: dict, max_tokens: int, temperature: float, schema) -> str:
+        """One JSONL file of chat-completion requests (the same parameters as a live call), uploaded and sent."""
+        lines = []
+        for k, (ms, _) in todo.items():
+            kw = self._openai_params(ms, True, max_tokens, temperature, schema)
+            body = {**{x: v for x, v in kw.items() if x != "extra_body"}, **(kw.get("extra_body") or {})}
+            lines.append(json.dumps({"custom_id": k, "method": "POST", "url": "/v1/chat/completions", "body": body}))
+        data = ("\n".join(lines) + "\n").encode()
+        if self.provider == "gemini":          # the OpenAI-compatible endpoint creates and tracks the batch, not the file
+            from google import genai
+            from google.genai import types
+            up = self._genai().files.upload(file=_BytesFile(data, "batch.jsonl"),
+                                            config=types.UploadFileConfig(display_name="sragent batch", mime_type="jsonl"))
+            file_id = up.name
+        else:
+            file_id = self.client.with_options(max_retries=5).files.create(file=("batch.jsonl", data), purpose="batch").id
+        return self.client.with_options(max_retries=5).batches.create(input_file_id=file_id, endpoint="/v1/chat/completions",
+                                                                       completion_window="24h").id
+
+    def _genai(self):
+        from google import genai
+        key = load_secrets(self.c.get("api_env"), self._config_dir).get("gemini_api_key")
+        return genai.Client(api_key=key)
 
     def answered(self, messages: list[dict]) -> bool:
         """Whether chat() would find this prompt's answer in the cache (a batch answer, or an earlier call)."""
@@ -671,6 +725,29 @@ class LLM:
         if not pending.exists():
             return
         info = json.loads(pending.read_text())
+        results = (self._anthropic_results if info.get("provider", "anthropic") == "anthropic" else self._openai_results)(info, log, poll)
+        ok, outs = 0, []
+        for custom_id, text, pin, pout, problem in results:
+            tag = info["tags"].get(custom_id, "")
+            self.tracker.add(self.stage, self.role, self.model, tag, pin, pout, self._cost(pin, pout) * BATCH_DISCOUNT, 0.0, False,
+                             batch=True, prompt=(info.get("prompts") or {}).get(custom_id, ""))
+            outs.append(pout)
+            try:
+                if problem:
+                    raise ValueError(problem)
+                json_object(text)
+            except ValueError as e:
+                self.tracker.bad_reply(self.stage, self.role, self.model, tag, str(e), text)
+                continue
+            self.cache.set(custom_id, {"text": text, "pin": pin, "pout": pout})
+            ok += 1
+        if outs:
+            self._batch_out = int(sum(outs) / len(outs))
+        pending.unlink()
+        log(f"[batch] {info['id']}: {ok} of {len(info['tags'])} usable answers; any others are asked live")
+
+    def _anthropic_results(self, info: dict, log, poll: float):
+        """(custom_id, text, input tokens, output tokens, why it is unusable or '') for each answered request."""
         client = self.client.with_options(max_retries=5).messages.batches
         last = None
         while (b := client.retrieve(info["id"])).processing_status != "ended":
@@ -679,30 +756,45 @@ class LLM:
                 log(f"[batch] {info['id']}: {done} of {done + b.request_counts.processing} answered")
                 last = done
             time.sleep(poll)
-        ok, outs = 0, []
         for r in client.results(info["id"]):
             if r.result.type != "succeeded":
                 continue
-            msg, tag = r.result.message, info["tags"].get(r.custom_id, "")
+            msg = r.result.message
             u = msg.usage
-            pin, pout = (u.input_tokens or 0) + (u.cache_creation_input_tokens or 0) + (u.cache_read_input_tokens or 0), u.output_tokens or 0
-            self.tracker.add(self.stage, self.role, self.model, tag, pin, pout, self._cost(pin, pout) * BATCH_DISCOUNT, 0.0, False,
-                             batch=True, prompt=(info.get("prompts") or {}).get(r.custom_id, ""))
-            outs.append(pout)
-            text = "".join(b.text for b in msg.content if b.type == "text")
-            try:
-                if msg.stop_reason != "end_turn":
-                    raise ValueError(f"stopped: {msg.stop_reason}")
-                json_object(text)
-            except ValueError as e:
-                self.tracker.bad_reply(self.stage, self.role, self.model, tag, str(e), text)
+            pin = (u.input_tokens or 0) + (u.cache_creation_input_tokens or 0) + (u.cache_read_input_tokens or 0)
+            yield (r.custom_id, "".join(b.text for b in msg.content if b.type == "text"), pin, u.output_tokens or 0,
+                   "" if msg.stop_reason == "end_turn" else f"stopped: {msg.stop_reason}")
+
+    def _openai_results(self, info: dict, log, poll: float):
+        """The same for the Batch API (openai) and Gemini's OpenAI-compatible batches: one JSON line per request."""
+        client = self.client.with_options(max_retries=5).batches
+        last = None
+        while (b := client.retrieve(info["id"])).status not in ("completed", "failed", "expired", "cancelled"):
+            rc = getattr(b, "request_counts", None)
+            done = (getattr(rc, "completed", 0) or 0) + (getattr(rc, "failed", 0) or 0) if rc else None
+            if done is not None and done != last:
+                log(f"[batch] {info['id']}: {done} of {getattr(rc, 'total', 0) or '?'} answered")
+                last = done
+            time.sleep(poll)
+        if b.status != "completed" or not b.output_file_id:
+            log(f"[batch] {info['id']}: {b.status}; its requests are asked live")
+            return
+        text = (self._genai().files.download(file=b.output_file_id).decode("utf-8") if self.provider == "gemini"
+                else self.client.with_options(max_retries=5).files.content(b.output_file_id).text)
+        for line in text.splitlines():
+            if not line.strip():
                 continue
-            self.cache.set(r.custom_id, {"text": text, "pin": pin, "pout": pout})
-            ok += 1
-        if outs:
-            self._batch_out = int(sum(outs) / len(outs))
-        pending.unlink()
-        log(f"[batch] {info['id']}: {ok} of {len(info['tags'])} usable answers; any others are asked live")
+            row = json.loads(line)
+            resp = row.get("response") or {}
+            if resp.get("status_code") != 200:
+                continue
+            body = resp.get("body") or {}
+            choice = (body.get("choices") or [{}])[0]
+            u = body.get("usage") or {}
+            pin = int(u.get("prompt_tokens") or 0)
+            pout = max(int(u.get("completion_tokens") or 0), int(u.get("total_tokens") or 0) - pin)
+            yield (row.get("custom_id"), (choice.get("message") or {}).get("content") or "", pin, pout,
+                   "" if choice.get("finish_reason") in ("stop", None) else f"stopped: {choice.get('finish_reason')}")
 
     def _anthropic_call(self, messages, json_out, max_tokens, schema=None):
         """Claude Messages API. Thinking is left at the model default (adaptive) and its depth is set
@@ -742,6 +834,34 @@ class LLM:
                 if self.local_pool is not None:
                     self.local_pool.close()
                 raise
+
+
+def batch_capable(provider: str) -> bool:
+    """Whether a provider's calls can go through its batch API here (gemini: with the google-genai package)."""
+    if provider == "gemini":
+        try:
+            import google.genai  # noqa: F401
+            return True
+        except ImportError:
+            return False
+    return provider in ("anthropic", "openai")
+
+
+class _BytesFile:
+    """In-memory bytes with a name, for an upload that wants a file."""
+
+    def __init__(self, data: bytes, name: str):
+        import io
+        self._b, self.name = io.BytesIO(data), name
+
+    def read(self, *a):
+        return self._b.read(*a)
+
+    def seek(self, *a):
+        return self._b.seek(*a)
+
+    def tell(self):
+        return self._b.tell()
 
 
 def _to_anthropic(messages: list[dict]) -> tuple[str, list[dict]]:

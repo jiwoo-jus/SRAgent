@@ -470,6 +470,29 @@ retries is recorded on the full text (`fetch_error`), and the next Full texts ru
 Last, because the API budget covers one provider only: it can be built and tested offline, but stays unproven on the
 real services until someone spends a few cents on each.
 
+**Status (2026-11-25): built and tested offline; not yet run on the real services.**
+
+- Checked first (the providers' pages, 2026-11-25): OpenAI's Batch API takes a JSONL file of requests
+  (`custom_id`, `method`, `url` `/v1/chat/completions`, `body`), `completion_window` only `24h`, 50% off, up to
+  50,000 requests and 200 MB a batch, results as a JSONL file (`output_file_id`) in any order. Gemini's batch mode is
+  50% off with a 24-hour target; through its OpenAI-compatible endpoint a batch is created and tracked with the OpenAI
+  library, but the input file is uploaded and the results downloaded with the google-genai SDK.
+- 18: `pipeline.batch_stages` works for openai (files, then batches, then the output file) and for gemini (the same
+  requests; the file through google-genai, an optional dependency: `pip install google-genai`, `[gemini-batch]` in
+  pyproject.toml). The budget room, the pending batch collected after a stop, the held-back requests and the half price
+  in the estimate are as for anthropic.
+- 19: on openai and gemini the per-record prompts ask for their reply shape as a strict `json_schema`
+  (`response_format`); live calls and batches alike. A shape the API refuses (an "invalid schema" error, as for the
+  extraction schema on anthropic) is asked in plain JSON mode from then on. The schemas needed no change: every
+  property is required and no other property is allowed, which strict mode asks for.
+- 20: a batch stage whose model cannot batch says so in the log ("... sends no batches (the google-genai package is
+  not installed ...); normal calls") instead of switching silently.
+- Test: `test_openai_and_gemini_ask_for_the_reply_shape_and_send_batches` (fake OpenAI-style client, a stand-in for
+  google-genai).
+- To check on the real services (cents; keys for both are in api_env.yaml): one screening batch of a few records
+  with a low-cost openai model and one with a low-cost gemini model (after `pip install google-genai`), and one live
+  call each with a reply shape.
+
 ## Chunk J · Quantitative synthesis (meta-analysis)
 
 Asked on 2026-11-10 for the aspirin review: extraction good enough to pool, not only a narrative synthesis. Until
@@ -488,7 +511,7 @@ and sFlt-1/PlGF (cells and clinical trials) as the first outcome groups to pool.
 
 ## Order
 
-**A → B → C → D → E → F → G → H → I**; J ran alongside: J1-J6 done; what is left is under J5, "Still to do". A to H are done (24 and 25 off until measured); I is next.
+**A → B → C → D → E → F → G → H → I**; J ran alongside: J1-J6 done; what is left is under J5, "Still to do". A to I are done: 24 and 25 off until measured, I not yet run on the real services.
 
 | Dependency | Why |
 |---|---|

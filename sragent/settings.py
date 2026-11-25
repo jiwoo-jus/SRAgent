@@ -142,7 +142,8 @@ SETTINGS: tuple[Setting, ...] = (
     S("pipeline.batch_stages", [], "multi", "screening", "Batch calls (half price, slower)",
       "These stages' writer calls go through the provider's batch API at half price; the answers usually arrive "
       "within the hour, at most 24 hours.",
-      "Only the anthropic provider offers it; other providers make normal calls. 1,000 requests per batch, written to "
+      "The anthropic and openai providers send batches, gemini with the google-genai package installed; another model "
+      "makes normal calls, and the log says why. 1,000 requests per batch, written to "
       "the review before the next is sent; a job stopped while waiting collects its batch next time without paying "
       "twice. Only as many requests as the budget has room for are sent; one with no usable answer is asked "
       "normally. Verifier calls are normal calls.",
@@ -238,10 +239,11 @@ SETTINGS: tuple[Setting, ...] = (
       "Retries of a failed request.", advanced=True),
     S("llm_defaults.json_mode", True, "bool", "requests", "JSON replies",
       "Replies are asked for as JSON.",
-      "On the anthropic provider the prompts that run once per record or study (screening and its verifier, "
-      "extraction, risk of bias and its verifier, the statement check) also ask for their exact reply shape "
-      "(sragent/schemas.py), so those replies are valid by construction; about 500 more input tokens a call (about "
-      "2,300 for extraction). Other providers keep plain JSON mode.", advanced=True),
+      "On the anthropic, openai and gemini providers the prompts that run once per record or study (screening and its "
+      "verifier, extraction, risk of bias and its verifier, the statement check) also ask for their exact reply shape "
+      "(sragent/schemas.py; openai and gemini: a strict json_schema), so those replies are valid by construction; "
+      "about 500 more input tokens a call (about 2,300 for extraction). A shape the API refuses is asked in plain JSON "
+      "mode from then on. Local servers keep plain JSON mode.", advanced=True),
     S("llm_defaults.api_env", "api_env.yaml", "path", "requests", "API keys file",
       "The file with the API keys, relative to the file it is written in. Empty: the keys come from environment "
       "variables only.", null_ok=True, advanced=True),
