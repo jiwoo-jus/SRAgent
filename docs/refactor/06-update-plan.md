@@ -91,8 +91,13 @@ Checked against the run's store on 2026-11-17.
 
 **To do in this review at the next update (kept open on 2026-11-25; the first and third are paid, cost first):**
 
-1. The self-check of the 11 statements brought to the pooled analysis by rule and not checked since: S5, S6, S11,
-   S12, S21, S22, S33, S34, S39, S40, S58 (`synthesis.verify_one`, one verifier call each).
+1. Done 2026-11-25 (`synthesis.verify`, a new operation: the statements not checked yet; $0.01): of the 11, the
+   self-check found S22 unsupported and S40 partly supported for a reason that matters: they kept their own words
+   after the groups changed and still name data that left the group (S22 the sFlt-1/PlGF ratio study now in its own
+   group; S40 Moore 2015 at its earlier ratio). They need a repair or a person (Needs you). The six written by rule
+   now follow a clearer sentence (`pooled_sentence`: "the point estimate is ... but the interval includes no
+   effect"; how many studies count as high risk of bias in the sensitivity analysis); the checker's verdicts on them
+   (a low-cost model at low effort) move between rounds on wording, so they were left at that.
 2. S41-S46, flagged by the refresh: their groups are no longer pooled (`other` in explant or tissue, two readouts)
    or no longer in the analysis (`other` metabolite level in pregnant women, after the ratios moved out). A person
    decides: keep, edit or retire.
@@ -458,6 +463,19 @@ retries is recorded on the full text (`fetch_error`), and the next Full texts ru
   `test_the_feedback_agent_reads_sources_and_the_search_session_tries_queries`.
 - To measure (paid; cost first): 24 with the grounding evaluation on the check 31 benchmark, extraction with and
   without the locator; 25 with Claim 2 (planted errors), the feedback agent on and off.
+- Run on the real API (2026-11-25): the tool loop works (one extraction, $0.0035: the model read sections and found
+  sentences outside the part it was shown, answered with valid JSON; thinking blocks passed back without error).
+- **24 measured (2026-11-25): no gain, stays off.** `check24_locator` is `check31_humanloop` re-extracted with the
+  locator (17 studies, 48 look-ups, $0.22 against about $0.08 without). The same judge (a mid-tier model at low effort,
+  `FIELD_JUDGE`) rated 90 of 145 values supported with the locator (62.1%) and 91 of 143 without (63.6%); the
+  sentences located per value were the same (99% located, 3.8 places a value). Judging cost $0.49.
+- **25 measured (2026-11-25): no gain on this benchmark, stays off.** Claim 2 with one case per type on
+  `check25_plain` (the agent off, $0.46) and `check25_agent` (on, $0.29; the same review, `--from-run`). The cases B
+  (re-include an eligible study), C (add a missing paper), D (reject a confident wrong comment) and E (refuse an
+  ineligible paper) came out the same: B and C restored and correct, D and E refused. The planted-number case A could
+  not be built (the corruption did not reach the synthesis on three studies). With the low-cost model at low effort
+  the agent called no tool in any case: it judged from the evidence already in its prompt. To test it properly needs
+  a case the prompt's evidence cannot settle, and a model that reaches for tools.
 
 ## Chunk I · OpenAI and Google parity (build is free; checks need those API keys)
 

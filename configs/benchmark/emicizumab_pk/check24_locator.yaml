@@ -1,0 +1,34 @@
+# Benchmark run: emicizumab_pk · one low-cost model (low effort) everywhere · every record · HUMAN IN THE LOOP.
+# Check 24 (docs/refactor/06-update-plan.md): a copy of check31_humanloop re-extracted with the evidence locator on.
+include:
+  - topic.yaml
+llm_defaults:                # request settings every model uses
+  api_env: ../../../api_env.yaml
+  max_tokens: 8000
+  concurrency: 8
+models:                      # one model for every stage and role (writer and verifier)
+  default: {writer: {model: claude-haiku-5-5, reasoning_effort: low}}
+cache_dir: .cache
+budget:                  # USD limits of this run folder: the total, and each stage that calls a model (a number or unlimited)
+  total_usd: 2
+  stages:
+    protocol: unlimited
+    search: unlimited
+    screen: unlimited                  # check 31: was 0.005 (a stop at the stage limit), raised to resume
+    eligibility: unlimited
+    snowball: unlimited
+    extract: unlimited
+    rob: unlimited
+    synthesis: unlimited
+    feedback: unlimited
+pipeline:
+  human_mode: human_in_the_loop
+  context_chars: 30000
+  fulltext_screen_chars: 12000
+  verify_screening: pending
+  verify_rob: flagged
+  batch_stages: [screen, eligibility]
+  stage_audits: []
+  evidence_locator: true
+  citation_chasing: false
+  validate_terms: false

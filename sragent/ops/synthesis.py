@@ -76,6 +76,23 @@ def meta_analysis(ctx) -> dict:
     return {"message": f"{r['rows_used']} of {r['rows']} rows gave an effect; {r['pooled_groups']} of {r['groups']} groups pooled", **r}
 
 
+@operation("synthesis.verify", "synthesis", "llm")
+def verify(ctx, nodes: list[str] | None = None) -> dict:
+    """Check statements against what they rest on (the synthesis verifier): those given, else every active statement
+    not checked yet (rewritten by rule, written for a new group, given a new basis)."""
+    from collections import Counter
+    from ..stages import report, synthesis
+    st = ctx.store
+    todo = nodes or [n["id"] for n in st.by_type("synthesis", active_only=True) if not n["data"].get("verification")]
+    with ctx.at("synthesis"):
+        res = ctx.map(lambda sid: synthesis.verify_one(ctx, sid).get("support"), [s for s in todo if st.get(s)], label="Checking statements")
+    ctx.save()
+    if todo:
+        report.write_reports(ctx)
+    c = dict(Counter(res))
+    return {"message": f"{len(res)} statement(s) checked: {c or 'none'}", "checked": len(res), "support": c}
+
+
 @operation("synthesis.refresh_pooled", "synthesis", "deterministic", reach=True)
 def refresh_pooled(ctx) -> dict:
     """Bring the statements of pooled groups to the pooled results as computed now, by rule (no model call); a pooled

@@ -148,8 +148,9 @@ def pooled_sentence(g: dict) -> str:
     r, (lo, hi) = P["ratio"], P["ratio_ci"]
     what = " · ".join(g["group"].values())
     size = "the same as" if abs(r - 1) < 0.005 else f"{abs(r - 1) * 100:.0f}% {'lower' if r < 1 else 'higher'} than"
-    s = [f"{what}: across {P['k']} studies the pooled {g['measure']} (treated / control) was {r:.2f} (95% CI {lo:.2f} to {hi:.2f}), "
-         f"that is {size} in controls; the interval {'includes' if lo <= 1 <= hi else 'excludes'} no effect."]
+    head = f"{what}: across {P['k']} studies the pooled {g['measure']} (treated / control) was {r:.2f} (95% CI {lo:.2f} to {hi:.2f})"
+    s = [f"{head}: the point estimate is {size} in controls, but the interval includes no effect, so no clear difference "
+         "was shown." if lo <= 1 <= hi else f"{head}, that is {size} in controls; the interval excludes no effect."]
     het = "consistent" if P["i2"] < 30 else "moderately inconsistent" if P["i2"] < 60 else "inconsistent" if P["i2"] < 90 else "highly inconsistent"
     pr = P.get("ratio_prediction")
     s.append(f"The studies were {het} (I² = {P['i2']:.0f}%" + (f"; 95% prediction interval {pr[0]:.2f} to {pr[1]:.2f}" if pr else "") + ").")
@@ -161,6 +162,10 @@ def pooled_sentence(g: dict) -> str:
     n_est = sum(1 for x in g["studies"] if x["estimated"])
     if n_est:
         s.append(f"{n_est} of {P['k']} studies contribute values estimated from a figure, not reported numbers.")
+    n_high = sum(1 for x in g["studies"] if x.get("high_risk"))
+    if n_high:
+        s.append(f"{'All' if n_high == P['k'] else n_high} of the {P['k']} studies count as high risk of bias in the "
+                 "sensitivity analysis.")      # the plan's rule (risk_of_bias_high), which may differ from the overall rating
     return " ".join(s)
 
 
@@ -219,7 +224,8 @@ def refresh_pooled(ctx: Ctx, reason: str, skip: set | None = None) -> list[dict]
             continue
         ptxt, studies, rob = group_basis(ctx, plan, g)
         basis = POOLED_BASIS.format(ptxt, studies, rob)
-        if ptxt == d["pooled"] and basis == d.get("basis"):
+        by_rule = bool(d.get("written_by_rule") or d.get("refreshed_from"))   # written by the rule: it follows the rule
+        if ptxt == d["pooled"] and basis == d.get("basis") and not (by_rule and d["text"] != pooled_sentence(g)):
             if graph.stale_reasons(st, n["id"]):
                 st.touch(n["id"])        # what it rests on is what the analysis gives now (a plan change that left it so)
             continue
@@ -231,8 +237,8 @@ def refresh_pooled(ctx: Ctx, reason: str, skip: set | None = None) -> list[dict]
         rids = [s["rid"] for s in g["studies"]]
         new = {k: v for k, v in d.items() if k not in ("verification", "citation_fixes")}
         new.update(pooled=ptxt, basis=basis)
-        if ptxt != d["pooled"] and reports_estimate(d["text"], d["pooled"]):
-            new.update(text=pooled_sentence(g), cites=rids, refreshed_from={"text": d["text"], "pooled": d["pooled"]})
+        if by_rule or (ptxt != d["pooled"] and reports_estimate(d["text"], d["pooled"])):
+            new.update(text=pooled_sentence(g), cites=rids, refreshed_from=d.get("refreshed_from") or {"text": d["text"], "pooled": d["pooled"]})
             how = "rewritten"
         else:
             new["cites"] = [c for c in d["cites"] if c in rids] or rids
