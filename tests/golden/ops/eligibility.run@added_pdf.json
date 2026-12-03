@@ -1,26 +1,28 @@
 {
  "effects": {
-  "decisions_log": [
-   "job.retrieve.process_added_files:process_added_files (applied)"
-  ],
+  "decisions_log": [],
   "flags_closed": [],
   "flags_opened": [],
   "meta_changed": [],
-  "model_calls": {},
+  "model_calls": {
+   "screen_full_text": 1
+  },
   "notes_appeared": [],
   "notes_cleared": [],
-  "out_of_date": [],
+  "out_of_date": [
+   "ext:G03 recompute",
+   "syn:+G03 revise"
+  ],
   "proposals": [],
-  "provenance": [],
-  "state_nodes": []
+  "provenance": [
+   "pdf_provision:supplied"
+  ],
+  "state_nodes": [
+   "cohort"
+  ]
  },
  "result": {
-  "job": {
-   "action": "op",
-   "args": {},
-   "op": "retrieve.process_added_files"
-  },
-  "message": "retrieve.process_added_files queued",
+  "message": "ran up to eligibility",
   "ok": true
  },
  "review": {
@@ -80,7 +82,8 @@
   },
   "included": [
    "G01",
-   "G02"
+   "G02",
+   "G03"
   ],
   "open_flags": {},
   "prisma": {
@@ -93,18 +96,18 @@
     "I2": 1
    },
    "excluded_title_abstract": 2,
-   "fulltext_assessed": 3,
+   "fulltext_assessed": 4,
    "identified": 7,
-   "included": 2,
+   "included": 3,
    "included_by_rule": 0,
    "no_article_record": 0,
-   "reports_not_retrieved": 1,
+   "reports_not_retrieved": 0,
    "reports_sought": 4,
    "reports_unreadable": 0,
    "screened": 7
   },
   "provenance": {
-   "pdf_provision:supplied": 3
+   "pdf_provision:supplied": 4
   },
   "records": {
    "G01": {
@@ -137,10 +140,10 @@
     "criteria": {
      "I1": "met",
      "I2": "met",
-     "I3": "unclear"
+     "I3": "met"
     },
-    "decision": "fulltext_unavailable",
-    "stage": "retrieval",
+    "decision": "include",
+    "stage": "full_text",
     "status": "active"
    },
    "G04": {

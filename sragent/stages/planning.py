@@ -10,7 +10,7 @@ import time
 
 import yaml
 
-from .. import prompts, terms
+from .. import prompts, state, terms
 from ..context import Ctx
 
 
@@ -103,6 +103,12 @@ def _differs(a: dict, b: dict) -> bool:
 CRITERION_KEYS = ("id", "type", "text", "stage", "any_of")
 
 
+def group_names(protocol: dict) -> dict[str, str]:
+    """protocol.groups: an optional name for each any_of group in use, for people (screening prompts do not read it)."""
+    used = {str(c["any_of"]) for c in protocol.get("criteria", []) if c.get("any_of")}
+    return {str(k): str(v).strip() for k, v in (protocol.get("groups") or {}).items() if str(k) in used and str(v or "").strip()}
+
+
 def apply_protocol(ctx: Ctx, protocol: dict, actor: str, reason: str, record: dict | None = None) -> dict:
     """Store a changed protocol (file + node), sync the criterion nodes and re-derive rule-only decisions; the change
     is a person's judgment (refused in agent-only mode) and is recorded in provenance. Returns what changed."""
@@ -112,9 +118,13 @@ def apply_protocol(ctx: Ctx, protocol: dict, actor: str, reason: str, record: di
     provenance.require_judgment_allowed(ctx, "changing the protocol")
     old = (st.get("protocol") or {}).get("data") or {}
     changed = _changed_criteria(old, protocol)
+    names_only = changed["groups"] and not _differs({**old, "groups": None}, {**protocol, "groups": None})
+    approved = state.approval(st) is not None
     with open(ctx.run_dir / "protocol.yaml", "w") as f:
         yaml.safe_dump(protocol, f, sort_keys=False, allow_unicode=True)
     st.annotate("protocol", protocol, actor=actor, reason=reason)
+    if names_only and approved:     # a group's name is a label: the approval of the criteria still holds
+        st.touch(state.APPROVAL)
     sync_criteria(st, protocol, actor=actor, reason=reason)
     r = screening.rescreen_rule_only(ctx, protocol) if st.by_type("screen") else {"changed": 0}
     st.meta.setdefault("protocol_revisions", []).append({"ts": time.strftime("%Y-%m-%d %H:%M"), "actor": actor,
@@ -157,9 +167,11 @@ def apply_revision(ctx: Ctx, instruction: str, draft: dict) -> dict:
     return {"applied": True, "explanation": explanation, **r}
 
 
-def edit_criteria(ctx: Ctx, criteria: list[dict], note: str = "", reassess_excluded: str = "") -> dict:
+def edit_criteria(ctx: Ctx, criteria: list[dict], note: str = "", reassess_excluded: str = "",
+                  groups: dict | None = None) -> dict:
     """A person's edits to the criteria from the interface (text, type, stage, any_of; removal; new ones), applied like
-    an edit of protocol.yaml (no model call). `reassess_excluded`: all | needed for this change; empty: the run file's setting."""
+    an edit of protocol.yaml (no model call). `groups`: the names of the any_of groups (an empty name removes one).
+    `reassess_excluded`: all | needed for this change; empty: the run file's setting."""
     if reassess_excluded not in ("", "all", "needed"):
         raise ValueError(f"reassess_excluded: {reassess_excluded!r}; use all or needed")
     st = ctx.store
@@ -186,6 +198,10 @@ def edit_criteria(ctx: Ctx, criteria: list[dict], note: str = "", reassess_exclu
         out.append(base)
     new["criteria"] = [by_id[c["id"]] for c in new.get("criteria", []) if c["id"] in by_id] + \
                       [c for c in out if c["id"] not in {x["id"] for x in new.get("criteria", [])}]
+    names = group_names({**new, "groups": {**(new.get("groups") or {}), **(groups or {})}})
+    new.pop("groups", None)
+    if names:
+        new["groups"] = names
     if not _differs(cur, new):
         return {"applied": False, "changed": {}}
     r = apply_protocol(ctx, new, actor="user", reason="criteria edited in the interface" + (f": {note[:100]}" if note else ""),
@@ -199,7 +215,7 @@ def _changed_criteria(a: dict, b: dict) -> dict:
     cb = {c["id"]: c for c in b.get("criteria", [])}
     return {"added": sorted(set(cb) - set(ca)), "removed": sorted(set(ca) - set(cb)),
             "changed": sorted(k for k in ca if k in cb and ca[k] != cb[k]),
-            "question": a.get("question") != b.get("question")}
+            "question": a.get("question") != b.get("question"), "groups": group_names(a) != group_names(b)}
 
 
 def criteria_text(protocol: dict, stage: str | None = None) -> str:

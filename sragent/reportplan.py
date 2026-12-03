@@ -459,14 +459,15 @@ FIGURES = {"prisma": fig_prisma, "pathway": fig_pathway, "evidence_map": fig_evi
            "dose_plot": fig_dose_plot, "rob_summary": fig_rob_summary, "forest": fig_forest}
 
 
-def pool_of(D: Data, name: str) -> list:
+def pool_of(D: Data, name: str, among=None) -> list:
     """The pooled groups a plan's name matches: "<value> · <value> ... | <measure>". A dimension may be left out
     where what is left names one group; where it names two, the name is ambiguous and `check` says so, which is the
-    point of naming the setting and the readout in the first place."""
+    point of naming the setting and the readout in the first place. `among`: other (name, measure) keys to match."""
     want, _, measure = str(name).partition("|")
     parts = [x.strip() for x in want.split("·") if x.strip()]
     measure = measure.strip()
-    return [k for k in D.pooled if (not measure or k[1] == measure) and set(parts) <= {x.strip() for x in k[0].split("·")}]
+    return [k for k in (D.pooled if among is None else among)
+            if (not measure or k[1] == measure) and set(parts) <= {x.strip() for x in k[0].split("·")}]
 
 
 def pool_text(g: dict) -> str:
@@ -698,7 +699,13 @@ def blocks(plan: dict):
 def _ambiguous(D: Data, name: str, what: str) -> str:
     hits = pool_of(D, name)
     if not hits:
-        return f"{what}: no pooled group {name!r} (groups: {'; '.join(a + '|' + b for a, b in list(D.pooled)[:6])} ...)"
+        every = {(" · ".join(g["group"].values()), g["measure"]): g for g in D.pooling["groups"]}
+        near = pool_of(D, name, every)
+        if near:       # the group exists, with too few studies: the data changed, or the plan expected more
+            k = "; ".join((f"{a}|{b}: " if len(near) > 1 else "") + f"{every[(a, b)]['k']} stud{'y' if every[(a, b)]['k'] == 1 else 'ies'}"
+                          for a, b in near)
+            return f"{what}: not pooled, {k} with numbers and pooling needs {D.pooling['min_studies']}"
+        return f"{what}: no group {name!r} in the rows (pooled groups: {'; '.join(a + '|' + b for a, b in list(D.pooled)[:6])} ...)"
     return f"{what}: {name!r} names {len(hits)} pooled groups, say which: {'; '.join(a + '|' + b for a, b in hits)}"
 
 

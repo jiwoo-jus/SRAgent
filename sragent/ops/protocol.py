@@ -23,11 +23,15 @@ def approve(ctx, note: str = "") -> dict:
 
 
 @operation("protocol.edit_criteria", "protocol", "human", reach=True)
-def edit_criteria(ctx, criteria: list[dict], note: str = "", reassess_excluded: str = "") -> dict:
-    """Change, add or remove criteria by hand (no model call); dependent decisions are re-derived or re-assessed."""
+def edit_criteria(ctx, criteria: list[dict], note: str = "", reassess_excluded: str = "", groups: dict | None = None) -> dict:
+    """Change, add or remove criteria by hand (no model call); dependent decisions are re-derived or re-assessed.
+    `groups` names the any_of groups (a label only: no decision changes and an approval stays)."""
+    from .. import state
     from ..stages import planning
-    r = planning.edit_criteria(ctx, criteria, note=note, reassess_excluded=reassess_excluded)
-    return {"message": "criteria saved; approve the protocol" if r.get("applied") else "nothing changed", **r}
+    r = planning.edit_criteria(ctx, criteria, note=note, reassess_excluded=reassess_excluded, groups=groups)
+    msg = "nothing changed" if not r.get("applied") else \
+        "criteria saved" + ("" if state.approval(ctx.store) else "; approve the protocol")
+    return {"message": msg, **r}
 
 
 @operation("protocol.revise", "protocol", "llm", reach=True)

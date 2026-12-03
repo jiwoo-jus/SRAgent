@@ -10,14 +10,16 @@ from ..todos import STEPS
 from .. import selection
 
 
-def steps(ctx: Ctx, todos: list[dict]) -> list[dict]:
+def steps(ctx: Ctx, todos: list[dict], new_files: int = 0) -> list[dict]:
+    """`new_files`: files added for forwarded studies (fulltext.added_files), read at full-text screening."""
     st = ctx.store
     tcount = Counter(t["step"] for t in todos if not t.get("snoozed") and not t.get("optional"))
     screens = selection.study_nodes(st)
     dec = Counter(n["data"]["decision"] for n in screens)
     ta = [n for n in screens if n["data"]["stage"] == "title_abstract"]
     inc = st.included_ids()
-    fts = st.by_type("fulltext")
+    fwd = {n["id"].split(":", 1)[1] for n in st.by_type("screen") if selection.forwarded(st, n["id"].split(":", 1)[1])}
+    fts = [n for n in st.by_type("fulltext") if n["id"].split(":", 1)[1] in fwd]   # texts of studies excluded since are kept, not counted
     n_full = sum(1 for n in fts if n["data"].get("kind") == "fulltext")
     n_user = sum(1 for n in fts if str(n["data"].get("origin", "")).startswith("user file"))
     ext = [r for r in inc if st.get(f"ext:{r}")]
@@ -26,6 +28,7 @@ def steps(ctx: Ctx, todos: list[dict]) -> list[dict]:
     syn = st.by_type("synthesis", active_only=True)
     syn_flag = sum(1 for n in syn for f in n["flags"] if f["status"] == "open")
     s = (st.get("search") or {}).get("data", {})
+    sc = state.search_counts(s)
     conf_q = state.confirmed_query(st) or {}
     proto = st.get("protocol")
     human_dec = sum(1 for n in screens if n["data"].get("human_decision"))
@@ -41,8 +44,9 @@ def steps(ctx: Ctx, todos: list[dict]) -> list[dict]:
         "protocol": (bool(proto), "approved" if state.approval(st) else
                      ("drafted by the agent (agent-only: used as drafted)" if provenance.mode(ctx) == "agent_only"
                       else "drafted, waiting for your approval") if proto else "not started", "protocol"),
-        "search": (bool(s), f"{s.get('hits', 0)} PubMed hits; {s.get('n_identified', 0)} records, "
-                   f"{s.get('n_duplicates', 0)} duplicates removed" if s else
+        "search": (bool(s), f"{s.get('hits', 0)} PubMed hits · "
+                   + (f"{sc['no_record']} with no article record · " if sc["no_record"] else "")
+                   + f"{sc['duplicates']} duplicates removed · {sc['records']} records to screen" if s else
                    (f"query confirmed by you ({conf_q.get('count')} PubMed hits); run up to stage 2 or later"
                     if conf_q.get("query") else "not started"), "search"),
         "screen": (bool(screens) and len(screens) >= len(st.by_type("record")),
@@ -50,8 +54,9 @@ def steps(ctx: Ctx, todos: list[dict]) -> list[dict]:
                    f"{sum(1 for n in ta if n['data']['decision'] == 'exclude')} excluded there · "
                    f"{dec.get('forward', 0)} waiting for full-text review · {human_dec} decided by a person"
                    if screens else "not started", "screen"),
-        "retrieve": (bool(fts) and not retrieval, f"{len(fts)} forwarded studies · {n_full} with full text ({n_user} from your PDFs) · "
+        "retrieve": (bool(fts) and not retrieval, f"{len(fwd)} forwarded studies · {n_full} with full text ({n_user} from your PDFs) · "
                      f"{dec.get('fulltext_unavailable', 0)} not retrieved (PDF requested) · {dec.get('parse_failed', 0)} unreadable"
+                     + (f" · {new_files} new PDF{'s' if new_files > 1 else ''} read and screened at Full-text screening" if new_files else "")
                      if fts else "not started", "retrieve"),
         "eligibility": (bool(ft_dec) and not fdec.get("awaiting") and not dec.get("forward"),
                         f"{len(ft_dec)} screened on the full text · {fdec.get('include', 0)} included · "
@@ -65,7 +70,7 @@ def steps(ctx: Ctx, todos: list[dict]) -> list[dict]:
         "rob": (bool(robs) and len(robs) == len(inc), f"{len(robs)}/{len(inc)} drafted · {conf} confirmed by you" if inc else "waits for extraction", "rob"),
         "synthesis": (bool(syn), f"{len(syn)} statements · {syn_flag} flagged by the self-check" if syn else "not written yet", "synthesis"),
         "report": (bool(rep), "report.md and report_evidence.html written" if rep else "not written yet", "report"),
-        "feedback": (True, "flag anything in the report or the to-do list; proposals appear here", None),
+        "feedback": (True, "flag anything in the report or on a study page; proposals appear in Needs you", None),
     }
     ready = {"search": not s and bool(conf_q.get("query")),                               # query confirmed, not run yet
              "synthesis": not syn and bool(inc) and len(ext) == len(inc) and len(robs) == len(inc)

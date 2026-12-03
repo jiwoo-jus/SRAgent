@@ -13,7 +13,7 @@ from collections import Counter
 import time
 
 from ..context import Ctx
-from .. import selection
+from .. import selection, state
 
 
 def prisma(ctx: Ctx) -> dict:
@@ -33,10 +33,9 @@ def prisma(ctx: Ctx) -> dict:
         for c in n["data"].get("because", []) or ["unspecified"]:
             reasons[c] = reasons.get(c, 0) + 1
     rule_excl = [n for n in screens if n["data"].get("rule") and dec(n) == "exclude"]
-    fetched = s.get("n_identified") or 0
-    returned = s.get("n_returned") or len(s.get("retrieved_pmids") or []) or fetched
-    return {"identified": max(returned, fetched), "no_article_record": max(0, returned - fetched),
-            "duplicates": s.get("n_duplicates"),
+    sc = state.search_counts(s)
+    return {"identified": sc["identified"], "no_article_record": sc["no_record"],
+            "duplicates": s.get("n_duplicates"),   # None before a search exists
             "screened": len(screens), "excluded_by_rules": len(rule_excl),
             "excluded_title_abstract": len([n for n in ta_excl if not n["data"].get("rule")]),
             "awaiting_fulltext_review": len(pending_ta),
@@ -550,16 +549,14 @@ def _flow(ctx: Ctx) -> dict:
     ft = [n for n in screens if D(n)["stage"] == "full_text"]
     ft_ex = [n for n in ft if D(n)["decision"] == "exclude"]
     reasons = Counter((D(n).get("because") or ["unspecified"])[0] for n in ft_ex)
-    from .. import state
     added = set((state.snowball(st) or {}).get("added") or [])
-    fetched, dups = s.get("n_identified") or 0, s.get("n_duplicates") or 0
     # every record the query returned, including the ones the database gave back in a form that is not an article
     # record (PubMed book chapters, for example): PRISMA counts what the search returned, so they are shown and then
     # removed with a reason, never dropped in silence.
-    returned = s.get("n_returned") or len(s.get("retrieved_pmids") or []) or fetched
-    identified = max(returned, fetched)
-    f = {"identified": identified, "duplicates": dups, "no_record": max(0, identified - fetched),
-         "not_sampled": max(0, fetched - dups - s["sampled_to"]) if s.get("sampled_to") else 0,
+    sc = state.search_counts(s)
+    identified, dups = sc["identified"], sc["duplicates"]
+    f = {"identified": identified, "duplicates": dups, "no_record": sc["no_record"],
+         "not_sampled": max(0, identified - sc["no_record"] - dups - s["sampled_to"]) if s.get("sampled_to") else 0,
          "citation": sum(1 for n in screens if n["id"].split(":", 1)[1] in added),
          "screened": len(screens), "excluded_screen": len(ta_ex),
          "excluded_screen_rules": sum(1 for n in ta_ex if D(n).get("rule")),
@@ -787,7 +784,6 @@ def report_html(ctx: Ctx) -> str:
                  f"({f['identified']} records), so that the agent's decisions can be compared with a published review.</p>")
     elif src.get("source") == "file":
         H.append(f"<p>Records were imported from a file ({f['identified']} records).</p>")
-    from .. import state
     sb = state.snowball(st) or {}
     if f["citation"]:
         H.append(f"<p>Reference lists and citing articles of the included studies were searched (backward and forward citation searching; "
@@ -799,7 +795,6 @@ def report_html(ctx: Ctx) -> str:
                  f"<pre class='query'>{_e(s.get('translation') or s['query'])}</pre>")
     if s.get("rationale"):
         H.append(f"<details><summary>Rationale for the search strategy (agent)</summary><p class='prose note'>{_e(s['rationale'])}</p></details>")
-    from .. import state
     rules_used = ((st.get(state.RULES) or {}).get("data") or {}).get("rules") or []
     n_human = sum(1 for n in selection.study_nodes(st) if n["data"].get("human_decision"))
     H.append("<h3>1.3 Selection process</h3><div class='prose'>"

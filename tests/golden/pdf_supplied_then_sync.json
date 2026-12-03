@@ -2,20 +2,31 @@
  "pending": {
   "excluded_but_cited": [],
   "has_synthesis": true,
-  "need_extract": [],
-  "need_rob": [],
-  "new_for_synthesis": [],
+  "need_extract": [
+   "G03"
+  ],
+  "need_rob": [
+   "G03"
+  ],
+  "new_for_synthesis": [
+   "G03"
+  ],
   "stale": {
    "est_usd": 0.0,
    "kept": [],
-   "lines": [],
-   "n": 0,
-   "summary": {}
+   "lines": [
+    "ext:G03: recompute (included, not extracted)",
+    "syn:+G03: revise (included, not in the synthesis)"
+   ],
+   "n": 2,
+   "summary": {
+    "extraction:recompute": 1,
+    "synthesis:revise": 1
+   }
   }
  },
  "processed": [
-  "G03",
-  "G04"
+  "G03"
  ],
  "review": {
   "criteria": {
@@ -114,7 +125,7 @@
    "screened": 7
   },
   "provenance": {
-   "pdf_provision:supplied": 5
+   "pdf_provision:supplied": 4
   },
   "records": {
    "G01": {

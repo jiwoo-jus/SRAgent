@@ -326,16 +326,18 @@ def test_golden_rerun_extraction(tmp_path):
 
 
 def test_golden_pdf_supplied_then_sync(tmp_path):
-    """The waiting record's full text arrives: screened on it, then extracted, assessed and added to the synthesis."""
+    """The waiting record's full text arrives: full-text screening reads and screens it; then it is extracted,
+    assessed and added to the synthesis."""
     from sragent import sync
-    from sragent.stages import fulltext
+    from sragent.stages import fulltext, screening
     ctx = reviewed(tmp_path)
     (fulltext.fulltext_dir(ctx) / "G03.txt").write_text(
         "## Methods\n" + "Emicizumab pharmacokinetics in 140 patients: trough concentrations were 48 ug/mL. " * 30)
-    res = sync.process_pdfs(ctx)
+    added = fulltext.added_files(ctx)["new"]
+    screening.fulltext_review(ctx, ctx.store.get("protocol")["data"])
     pending = sync.pending_changes(ctx)
     sync.sync_dependents(ctx)
-    check("pdf_supplied_then_sync", {"processed": res.get("processed"), "pending": pending, "review": view(ctx)})
+    check("pdf_supplied_then_sync", {"processed": added, "pending": pending, "review": view(ctx)})
 
 
 def test_golden_agent_only(tmp_path):

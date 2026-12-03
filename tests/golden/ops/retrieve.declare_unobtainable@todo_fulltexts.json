@@ -19,11 +19,7 @@
   ]
  },
  "result": {
-  "job": {
-   "action": "op",
-   "args": {},
-   "op": "retrieve.process_added_files"
-  },
+  "job": null,
   "message": "marked 1 as not obtainable",
   "ok": true
  },

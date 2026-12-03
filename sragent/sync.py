@@ -1,61 +1,17 @@
-"""Bring the review up to date after human input (decisions, added PDFs), dependency-aware.
+"""Bring the review up to date after human input (decisions, edits), dependency-aware. Files added to the
+full-text folder are read and screened at Full-text screening (screening.retrieve_all); what follows from them is
+out of date or missing in the later stages like any other change.
 
-process_pdfs(ctx)      convert new/changed user files in <run_dir>/fulltext, re-screen those studies at
-                       full text (unless a human already decided), re-extract included ones (under
-                       update_policy.extraction); risk of bias and synthesis follow through the update engine
 sync_dependents(ctx)   make extraction / RoB / synthesis consistent with the current eligibility
                        decisions: extract + assess newly included studies, deactivate excluded ones,
                        integrate new studies into the synthesis and remove excluded ones from it
-Both write a change summary to the run log and regenerate the reports.
+It writes a change summary to the run log and regenerates the reports.
 """
 from __future__ import annotations
 
-from . import selection, state
+from . import state
 from .context import Ctx
-from .stages import extraction, fulltext, report, screening
-
-
-def process_pdfs(ctx: Ctx) -> dict:
-    st = ctx.store
-    protocol = st.get("protocol")["data"]
-    new = fulltext.new_local_files(ctx)
-    ctx.log(f"[pdfs] {len(new)} new or changed full-text files: {new}")
-    rescreened, reextracted, unreadable = [], [], []
-    for rid in new:
-        state.set_pdf_request(st, rid, actor="agent", wanted=False)   # the file is here now; decide with it
-        sc = selection.view(st, rid)
-        human = sc and sc.get("human_decision")   # a person decided: the file is read, the decision stays
-        if sc and not human and not sc.get("rule") and sc["decision"] != "exclude":
-            screening.review_one(ctx, protocol, rid, refetch=True)   # full-text review with the supplied file
-            rescreened.append(rid)
-        else:
-            fulltext.fetch_one(ctx, rid)
-        if (st.get(f"ft:{rid}") or {}).get("data", {}).get("kind") != "fulltext":
-            unreadable.append(rid)
-            continue
-        if rid in st.included_ids():
-            had = st.get(f"ext:{rid}")
-            mode = (ctx.cfg.get("update_policy") or {}).get("extraction", "auto")
-            if had and mode != "auto":
-                # update_policy.extraction: a person sees the re-extraction first (a re-run from the study page is
-                # a proposal); nothing is rewritten here
-                if not any(f["status"] == "open" and f.get("source") == "pdf" for f in had["flags"]):
-                    st.flag(had["id"], "A full text was added after this extraction. Re-run the extraction from the "
-                                       f"study page to update it (update_policy.extraction: {mode}).", actor="agent", source="pdf")
-            else:
-                extraction.extract_one(ctx, rid)
-                if rid not in st.included_ids():   # the eligibility re-check after extraction set the study aside
-                    rescreened += [] if rid in rescreened else [rid]
-                else:
-                    reextracted.append(rid)
-            # the risk of bias and the synthesis statements that depend on the new values are now out of date: the
-            # update engine below (sync_dependents) brings them up to date under update_policy, like any other change
-        ctx.save()
-    res = {"processed": new, "rescreened": rescreened, "reextracted": reextracted, "unreadable": unreadable}
-    res["sync"] = sync_dependents(ctx)
-    fulltext.write_needed_pdfs(ctx)
-    ctx.save()
-    return res
+from .stages import report
 
 
 def pending_changes(ctx: Ctx) -> dict:

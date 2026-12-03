@@ -68,6 +68,16 @@ def confirmed_query(st) -> dict | None:
     return copy.deepcopy(c) if c.get("query") else None
 
 
+def search_counts(s: dict) -> dict:
+    """The counts of the search node's data, in PRISMA order: what the query returned (identified), the records the
+    database gave back in a form that is not an article record (book chapters, for example), the duplicates, and the
+    records left for screening. `n_identified` counts article records with their duplicates."""
+    articles, dups = s.get("n_identified") or 0, s.get("n_duplicates") or 0
+    identified = max(s.get("n_returned") or len(s.get("retrieved_pmids") or []) or articles, articles)
+    return {"identified": identified, "no_record": identified - articles, "duplicates": dups,
+            "records": s.get("sampled_to") or articles - dups}
+
+
 # ---------------------------------------------------------------- cohort and what the synthesis took in
 def refresh_cohort(st) -> None:
     """The included set as a node; a new version only when the set changes."""

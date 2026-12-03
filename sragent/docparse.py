@@ -7,8 +7,10 @@ Parsers (pipeline.pdf_parser):
              only (no generative model). Results are cached next to the file, so a document is analysed
              (and billed) once.
   pdftotext  local, free: poppler / pypdf text with "## Page N" markers. Tables lose their column
-             structure; figures are not read. Optional `pipeline.vision_pages` sends page images that
-             contain tables or figures to the agent's (multimodal) model for transcription.
+             structure; figures are not read. A scanned PDF (almost no text layer) is read by local text
+             recognition instead (pdf.ocr_to_text: pdftoppm + tesseract, when installed). Optional
+             `pipeline.vision_pages` sends page images that contain tables or figures to the agent's
+             (multimodal) model for transcription.
   auto       azure_cu when its endpoint and key are configured, otherwise pdftotext.
 
 Machine-read figure values are labelled as approximate in the text, so the agent cites them as such.
@@ -166,9 +168,12 @@ def vision_pages(path: Path, llm, max_pages: int = 6, log=print) -> str:
     return "".join(out)
 
 
+SCANNED_BELOW = 1500   # characters of a PDF's text layer under which it is read as a scan (the full-text threshold)
+
+
 def parse_file(path: Path, cfg: dict, secrets: dict, llm=None, log=print) -> tuple[str, str]:
     """-> (text, parser)."""
-    from .pdf import pdf_to_text
+    from .pdf import ocr_available, ocr_to_text, pdf_to_text
     suf = path.suffix.lower()
     if suf in (".txt", ".md"):
         return path.read_text(errors="ignore"), "text file"
@@ -184,12 +189,22 @@ def parse_file(path: Path, cfg: dict, secrets: dict, llm=None, log=print) -> tup
         except Exception as e:  # fall back to the local parser
             log(f"[parse] {path.name}: Azure failed ({str(e)[:160]}); using pdftotext")
     text = pdf_to_text(path)
+    parser = "pdftotext"
+    if len(text) < SCANNED_BELOW and ocr_available():   # a scan: no text layer to speak of
+        try:
+            ocr = ocr_to_text(path)
+            parser = "pdftotext + OCR"
+            if len(ocr) > len(text):
+                text = ocr
+                log(f"[parse] {path.name}: scanned; {len(ocr)} characters read by text recognition")
+        except Exception as e:
+            log(f"[parse] {path.name}: text recognition failed ({str(e)[:120]})")
     if cfg.get("pipeline", {}).get("vision_pages") and llm is not None and len(text) > 1500:
         try:
             text += vision_pages(path, llm, int(cfg["pipeline"].get("vision_max_pages", 6)), log)
         except Exception as e:
             log(f"[parse] {path.name}: page-image reading failed ({str(e)[:120]})")
-    return text, "pdftotext" + (" + page images" if cfg.get("pipeline", {}).get("vision_pages") else "")
+    return text, parser + (" + page images" if cfg.get("pipeline", {}).get("vision_pages") else "")
 
 
 def supplement_files(folder: Path, rid: str) -> list[Path]:

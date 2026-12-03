@@ -67,6 +67,8 @@ def build(ctx: Ctx) -> list[dict]:
     #    the agent or by hand; a change makes the dependent decisions stale and asks for approval again)
     approved = bool(state.approval(st)) or provenance.mode(ctx) == "agent_only"
     if st.get("protocol"):
+        from .stages.planning import group_names
+        gname = group_names(st.get("protocol")["data"])
         todos.append({
             "id": "protocol", "step": "protocol", "kind": "protocol", "priority": 0,
             "approved": approved, "optional": approved,
@@ -74,8 +76,10 @@ def build(ctx: Ctx) -> list[dict]:
             "question": "Do these eligibility criteria match what you want to review?" if not approved else
                         "The criteria the review follows. Change them here if needed: dependent decisions are then updated.",
             "context": [f"{c['id']} ({c['type']}, {c.get('stage', '')}): {c['text']}"
-                        + (f" [any one of group {c['any_of']} suffices]" if c.get("any_of") else "") for c in crit.values()],
+                        + (f" [any one of group {c['any_of']}{' (' + gname[str(c['any_of'])] + ')' if str(c['any_of']) in gname else ''} suffices]"
+                           if c.get("any_of") else "") for c in crit.values()],
             "criteria": [{k: c.get(k) for k in ("id", "type", "text", "stage", "any_of") if c.get(k) is not None} for c in crit.values()],
+            "groups": gname,
             "revisions": (st.meta.get("protocol_revisions") or [])[-5:],
             "options": [] if approved else [
                         {"value": "approve", "label": "Yes, approve"},
@@ -96,7 +100,7 @@ def build(ctx: Ctx) -> list[dict]:
             "draft": m.get("draft"), "required": bool(ctx.cfg["pipeline"].get("confirm_search")),
             "optional": bool(sn) or bool((m.get("confirmed") or {}).get("query")),   # shown, not waiting for anyone
             "ran": {"query": sn.get("query"), "hits": sn.get("hits"), "retrieved": len(sn.get("retrieved_pmids") or []),
-                    "records": sn.get("n_identified"), "duplicates": sn.get("n_duplicates"), "source": sn.get("query_source"),
+                    **state.search_counts(sn), "source": sn.get("query_source"),
                     "database": sn.get("database")} if sn else None,
             "maxdate": (ctx.topic.get("records") or {}).get("maxdate"),
             "retmax": (ctx.topic.get("records") or {}).get("pubmed_retmax"),
@@ -117,6 +121,8 @@ def build(ctx: Ctx) -> list[dict]:
         "options": [], "context": []})
 
     # -- eligibility: awaiting classification (shown as one table in the UI)
+    from .stages.screening import rule_decision
+    protocol = (st.get("protocol") or {}).get("data") or {}
     wanted_pdf = state.wanted(st)
     for rid, d in selection.screened(st):
         if d["decision"] != "awaiting" or d.get("human_decision"):
@@ -124,17 +130,21 @@ def build(ctx: Ctx) -> list[dict]:
         if rid in wanted_pdf and ((st.get(f"ft:{rid}") or {}).get("data", {}).get("kind") != "fulltext"):
             continue  # waiting for the PDF; listed under Full texts
         r = record_of(st, rid)
+        # the decision's own rule (screening.rule_decision): an alternative of an any_of group that is met elsewhere
+        # neither fails the study nor leaves it unclear
+        met_groups = {str(crit[a["id"]]["any_of"]) for a in d.get("criteria", [])
+                      if a.get("id") in crit and crit[a["id"]].get("any_of") and a.get("assessment") == "met"}
         def _bad(a):
             c = crit.get(a.get("id"))
-            if not c or c["type"] == "practical":
+            if not c or c["type"] == "practical" or (c.get("any_of") and str(c["any_of"]) in met_groups):
                 return False
             v = a.get("assessment")
             return v == "unclear" or (c["type"] == "inclusion" and v == "not_met") or (c["type"] == "exclusion" and v == "met")
         unclear = [a for a in d.get("criteria", []) if _bad(a)]
         why = "; ".join(f"{a['id']} ({_short(crit[a['id']]['text'])})" + (f": {a['reason']}" if a.get("reason") else "")
                         for a in unclear[:4])
-        not_met = [a["id"] for a in unclear if (crit[a["id"]]["type"] == "inclusion" and a.get("assessment") == "not_met")
-                   or (crit[a["id"]]["type"] == "exclusion" and a.get("assessment") == "met")]
+        rule, failed = rule_decision(protocol, d.get("criteria", []), "full_text" if d.get("stage") == "full_text" else "title_abstract")
+        not_met = failed if rule == "exclude" else []
         has_abs = bool(r.get("abstract"))
         read_full = d.get("source_kind") == "fulltext" or d.get("stage") == "full_text"
         rv = d.get("eligibility_review") or {}
@@ -179,13 +189,13 @@ def build(ctx: Ctx) -> list[dict]:
         todos.append({
             "id": "fulltexts", "step": "retrieve", "kind": "fulltexts", "priority": 2,
             "title": f"Full texts that would help ({len(wanted)}; {len(present)} already added)",
-            "question": "Add the PDFs you can get, then process them.",
+            "question": "Add the PDFs you can get; they are read and screened when Full-text screening runs.",
             "context": [f"Folder: {fulltext.fulltext_dir(ctx)}  (list also in needed_pdfs.csv)"] +
                        [f"{'✓' if x['present'] else '·'} {x['filename']}  |  {x['title'][:110]}  |  "
                         f"{'PMID ' + x['pmid'] if x['pmid'] else ''} {('doi:' + x['doi']) if x['doi'] else ''}  |  {x['why']}"
                         for x in wanted],
-            "options": [{"value": "process", "label": "I added files, process them",
-                         "hint": "Converts PDFs, re-screens and re-extracts those studies (LLM calls; uses the Run settings)."},
+            "options": [{"value": "unobtainable", "label": "Save the not-obtainable list",
+                         "hint": "Studies you name below are decided without a full text. Files you add are read at Full-text screening."},
                         {"value": "later", "label": "Later"}],
             "extra": {"name": "unavailable", "label": "Not obtainable (record ids, comma separated)", "show_if": "*",
                       "text": True},
@@ -199,7 +209,7 @@ def build(ctx: Ctx) -> list[dict]:
         if n["type"] in ("extraction", "rob") and n["id"].split(":", 1)[1] not in inc_now:
             continue
         for f in n["flags"]:
-            if f["status"] != "open" or f.get("source") not in ("synthesis_verify", "term_validation", "evidence_check", "eligibility_doubt"):
+            if f["status"] != "open" or f.get("source") not in ("synthesis_verify", "evidence_check", "eligibility_doubt"):
                 continue
             step = STEP_OF_TYPE.get(n["type"], "feedback")
             what = n["data"].get("text") if n["type"] == "synthesis" else ""
@@ -213,13 +223,6 @@ def build(ctx: Ctx) -> list[dict]:
                          "hint": "The statement stays as written; the self-check's concern is closed and your comment recorded."}]
             elif f["source"] == "eligibility_doubt":
                 q, overview, opts = _doubt_item(st, n)
-            elif f["source"] == "term_validation":
-                q = "A term was not found in RxNorm / PubChem / ChEMBL / MONDO. Is the extracted value right?"
-                opts = [{"value": "ok", "label": "It is fine (e.g. a drug class)",
-                         "hint": "The value stays as extracted; the term is recorded as checked by you."},
-                        {"value": "fix", "label": "Correct it (describe below)",
-                         "hint": "The agent re-checks the value with your description and proposes the correction for you to accept. "
-                                 "One model call."}]
             else:
                 q = "This value has no source location. Is it right?"
                 opts = [{"value": "ok", "label": "It is right",
@@ -229,7 +232,6 @@ def build(ctx: Ctx) -> list[dict]:
                                  "source for you to accept. One model call."}]
             rid = n["id"].split(":", 1)[1] if ":" in n["id"] else ""
             label = {"synthesis_verify": f"Statement {n['data'].get('id', '')} may overstate the evidence",
-                     "term_validation": f"Unrecognised term in study {rid}",
                      "evidence_check": f"Value without a source location in study {rid}",
                      "eligibility_doubt": f"Eligibility doubt for study {rid}"}[f["source"]]
             todos.append({
@@ -457,9 +459,7 @@ def to_operation(answer: dict) -> tuple[str, dict] | None:
         return "eligibility.decide", {"rid": rid, "decision": opt, "criterion": extra.get("criterion"), "note": text}
     if tid == "fulltexts":
         ids = [x.strip() for x in (extra.get("unavailable") or "").replace(";", ",").split(",") if x.strip()]
-        if ids:
-            return "retrieve.declare_unobtainable", {"rids": ids}
-        return ("retrieve.process_added_files", {}) if opt == "process" else None
+        return ("retrieve.declare_unobtainable", {"rids": ids}) if ids else None
     if tid == "sync" and opt == "sync":
         return "update_all", {}
     if tid.startswith("flag:"):
@@ -509,10 +509,7 @@ def apply(ctx: Ctx, answer: dict) -> dict:
                                            "note": answer.get("text") or ""}, res)
         return res
     res = ops.run(ctx, name, args)
-    job = res.get("job")
-    if res.get("ok") and answer["todo_id"] == "fulltexts" and answer.get("option") == "process":
-        job = ops.submit("retrieve.process_added_files", {})   # declared the missing ones; now read the added files
-    return {"ok": res.get("ok", False), "message": res.get("message", ""), "job": job}
+    return {"ok": res.get("ok", False), "message": res.get("message", ""), "job": res.get("job")}
 
 
 def bulk(ctx: Ctx, kind: str, ids: list[str], note: str = "", items: list[dict] | None = None) -> int:
@@ -545,8 +542,19 @@ def rule_exclusions(ctx: Ctx) -> list[dict]:
     return sorted(out, key=lambda x: (x["rule"], x["rid"]))
 
 
+def _full_text_step(st, new_files: int) -> dict | None:
+    """Full-text screening is the next step when forwarded studies wait for it, or files were added for forwarded
+    studies (fulltext.added_files: they are read and screened there)."""
+    waiting = sum(1 for n in selection.study_nodes(st) if n["data"]["decision"] == "forward")
+    parts = ([f"{waiting} forwarded stud{'ies wait' if waiting > 1 else 'y waits'} for full-text screening"] if waiting else []) + \
+            ([f"{new_files} added full-text file{'s are' if new_files > 1 else ' is'} read and screened there"] if new_files else [])
+    if not parts:
+        return None
+    return {"text": "Run full-text screening: " + "; ".join(parts) + ".", "go": "run", "until": "eligibility"}
+
+
 def next_action(ctx: Ctx, todos: list[dict], job_running: bool, new_files: int) -> dict:
-    """The single most useful thing to do now, in plain words."""
+    """The single most useful thing to do now, in plain words. `new_files`: files added for forwarded studies."""
     st = ctx.store
     open_t = [t for t in todos if not t.get("snoozed") and not t.get("optional")]   # optional: shown, not waiting
     by = {}
@@ -556,8 +564,8 @@ def next_action(ctx: Ctx, todos: list[dict], job_running: bool, new_files: int) 
         return {"text": "A job is running. You can keep answering; answers are applied when it finishes.", "go": "run"}
     from . import provenance
     if provenance.mode(ctx) == "agent_only" and st.get("protocol"):
-        if new_files:
-            return {"text": f"Process {new_files} added full-text file{'s' if new_files > 1 else ''}.", "go": "pdfs"}
+        if st.by_type("screen") and _full_text_step(st, new_files):
+            return _full_text_step(st, new_files)
         if fulltext.waiting_for_pdfs(ctx):
             return {"text": f"The synthesis waits for {fulltext.waiting_for_pdfs(ctx)} requested full text(s) (pipeline.wait_for_pdfs): "
                             "add them or mark them not obtainable, then run again.", "go": "pdfs"}
@@ -587,8 +595,8 @@ def next_action(ctx: Ctx, todos: list[dict], job_running: bool, new_files: int) 
         n = len(by["eligibility"])
         return {"text": f"Decide eligibility for {n} stud{'ies' if n > 1 else 'y'} the agent could not decide "
                         f"(suggestions are pre-filled).", "go": "todo", "group": "eligibility"}
-    if new_files:
-        return {"text": f"Process {new_files} added full-text file{'s' if new_files > 1 else ''}.", "go": "pdfs"}
+    if _full_text_step(st, new_files):
+        return _full_text_step(st, new_files)
     if "sync" in by:
         return {"text": "Update the outputs affected by your decisions.", "go": "todo", "group": "sync"}
     if fulltext.waiting_for_pdfs(ctx) and not st.by_type("synthesis"):

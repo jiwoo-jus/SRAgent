@@ -225,6 +225,27 @@ def node_history(st, node_ids: list[str], effects: bool = False) -> list[dict]:
     return out
 
 
+def _groups(st, assessments: list[dict], crit: dict) -> list[dict]:
+    """The any_of groups of a study's assessments: name, members, and where the group stands (met when any member is
+    met: `via` names those members; not met when every member is not met; else unclear), as screening.rule_decision
+    counts it."""
+    from .stages.planning import group_names
+    names = group_names((st.get("protocol") or {}).get("data") or {})
+    out: dict[str, dict] = {}
+    for a in assessments:
+        c = crit.get(a.get("id")) or {}
+        if c.get("type") != "inclusion" or not c.get("any_of"):
+            continue
+        g = out.setdefault(str(c["any_of"]), {"id": str(c["any_of"]), "name": names.get(str(c["any_of"]), ""), "members": [], "vals": []})
+        g["members"].append(a.get("id"))
+        g["vals"].append(a.get("assessment"))
+    for g in out.values():
+        vals = g.pop("vals")
+        g["via"] = [m for m, v in zip(g["members"], vals) if v == "met"]
+        g["status"] = "met" if g["via"] else "not_met" if all(v == "not_met" for v in vals) else "unclear"
+    return list(out.values())
+
+
 def _changesets(ctx: Ctx, rid: str | None = None) -> list[dict]:
     d = ctx.run_dir / "feedback"
     out = []
@@ -285,10 +306,12 @@ def study_detail(ctx: Ctx, rid: str, with_text: bool = False) -> dict:
             "title_abstract": d.get("title_abstract"),
             "criteria": [{"id": a.get("id"), "type": (crit.get(a.get("id")) or {}).get("type"),
                           "text": (crit.get(a.get("id")) or {}).get("text", ""), "assessment": a.get("assessment"),
+                          "any_of": (crit.get(a.get("id")) or {}).get("any_of"),
                           "reason": a.get("reason") or "", "model_assessment": a.get("model_assessment"),
                           "settled": a.get("settled"),
                           "evidence": _ev(a), "check": (a.get("check") or {}).get("status")}
-                         for a in d.get("criteria", [])]}
+                         for a in d.get("criteria", [])],
+            "groups": _groups(st, d.get("criteria", []), crit)}
     if ext:
         from .rows import columns_of, is_rows
         spec = {f["name"]: f for f in ctx.topic.get("extraction_fields") or []}
