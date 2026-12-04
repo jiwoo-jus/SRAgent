@@ -33,9 +33,13 @@ Evaluation is not a separate kind of run: `sragent eval` reads a finished benchm
 
 | Run file | Models | Records | People |
 |---|---|---|---|
-| `benchmark/emicizumab_pk/gemini_agentonly.yaml` | Gemini (agent gemini-3.8-flash, judge gemini-3.1-pro-preview, second judge gemma-4-31b-it) | all | agent only (people only supply PDFs). The main results (GUIDE 11.0); `runs/.../gemini_agentonly/eval/README.md` lists its evaluations |
-| `benchmark/emicizumab_pk/claude_stages_agentonly.yaml` | Claude per stage: Sonnet high for protocol, search and synthesis, Haiku medium for the rest; Gemini judges | all | agent only. The baseline before the dependency-graph refactor (evaluation `20261019-184008_all`) |
-| `review/_template/run.yaml` | Gemini | all | human in the loop; template |
+| `benchmark/emicizumab_pk/gemini_agentonly.yaml` | `gemini` provider (agent `gemini-3.8-flash`, judge `gemini-3.1-pro-preview`, second judge `gemma-4-31b-it`) | all | agent only (people only supply PDFs). The main results (GUIDE 11.0); `runs/.../gemini_agentonly/eval/README.md` lists its evaluations |
+| `benchmark/emicizumab_pk/claude_stages_agentonly.yaml` | `anthropic` provider per stage: `claude-sonnet-5-5` at high effort for protocol, search and synthesis, `claude-haiku-5-5` at medium for the rest; `gemini` judges | all | agent only. The baseline before the dependency-graph refactor (evaluation `20261019-184008_all`) |
+| `benchmark/emicizumab_pk/recommended_agentonly.yaml`, `_v2_`, `_v3_` | the recommended models (below) | all | agent only. The runs after the refactor and its fix rounds; v3 is GUIDE 11.7 |
+| `benchmark/emicizumab_pk/haiku_anchored_agentonly.yaml`, `haiku_blind_agentonly.yaml` | one low-cost model at low effort | all | agent only. Check 29: the screening verifier anchored or blind (`verify_screening_blind`), `verify_screening: all` |
+| `benchmark/emicizumab_pk/check31_humanloop.yaml` | one low-cost model at low effort | all | human in the loop, the person's steps made by operations. Checks 27, 28 and 31: structured replies, batches, a criteria edit partway, a stop and a resume, added PDFs, stage audits |
+| `benchmark/emicizumab_pk/check24_locator.yaml`, `check25_plain.yaml`, `check25_agent.yaml` | one low-cost model at low effort | all | human in the loop. Checks 24 and 25: the evidence locator, and Claim 2 with and without the feedback agent (both no gain, off by default) |
+| `review/_template/run.yaml` | `gemini` provider | all | human in the loop; template |
 
 Other runs are made from these when needed, e.g. the second evaluation condition (GUIDE 10.0): copy `gemini_agentonly.yaml` as `gemini_humanloop.yaml`, set `human_mode: human_in_the_loop` and drop `fulltext_unclear`. For another model, change the cells under `models:` (and `eval.models`) to names from the catalog. For your own vLLM servers, write `{provider: local, model: auto}` as `models.default.writer` (below).
 
@@ -55,23 +59,23 @@ Roles: the **writer** produces a stage's output; the **verifier** reads again wh
 
 ## Recommended models (October 2026 prices)
 
-The rule: a cheap model for the high-volume work whose mistakes a later step catches; a stronger model for the few calls that everything else rests on; and checks by a model of another family than the writer. `review/adhd_appetite_adverse_events/` is set up this way. "Where" is a cell under `models:` (the writer, unless it says verifier).
+The rule: a cheap model for the high-volume work whose mistakes a later step catches; a stronger model for the few calls that everything else rests on; and checks by a model of another family than the writer. `benchmark/emicizumab_pk/recommended_v3_agentonly.yaml` is set up this way. "Where" is a cell under `models:` (the writer, unless it says verifier).
 
 | Where | Model, effort | Why |
 |---|---|---|
-| `protocol`, `search` | Sonnet, high | one call each; the criteria and the query decide what the review can find |
-| `screen` (title/abstract), `snowball` | Haiku, medium | hundreds of calls, inclusive by design; a wrong forward is caught at full text |
-| `eligibility` | Haiku, high | decides inclusion (full-text screening); high effort costs a few cents more and stays ~10x cheaper than Sonnet (Sonnet medium is the upgrade if the budget allows: about $1.5 per 130 full texts) |
-| `extract` | Sonnet, medium | the values the synthesis, the risk of bias and every revision rest on; the benchmark showed the largest quality gap between the two models here |
-| `rob` | Haiku, medium | drafts a person confirms |
-| `synthesis` | Sonnet, high | the conclusions; a handful of calls |
-| `feedback` | Sonnet, medium | revisions and propagation: few calls, high stakes |
-| `default.verifier` | GPT-6.1 Sol, medium | every second reading: a third family, independent of the writer (Claude) and the judge (Gemini) |
-| `eval.models.judge` | Gemini 3.1 Pro, low | evaluation; another family than the writer |
-| `eval.models.judge2` | GPT-6.1 Sol, low | second judge of a third family, so judge agreement bounds family bias |
-| `eval.models.reviewer` | Gemini 3.8 Flash, low | Claim 1's simulated reviewer; keep it fixed across the runs you compare |
+| `protocol`, `search` | `claude-sonnet-5-5`, high | one call each; the criteria and the query decide what the review can find |
+| `screen` (title/abstract), `snowball` | `claude-haiku-5-5`, medium | hundreds of calls, inclusive by design; a wrong forward is caught at full text |
+| `eligibility` | `claude-haiku-5-5`, high | decides inclusion (full-text screening); high effort costs a few cents more and stays ~10x cheaper than the stronger model (that model at medium effort is the upgrade if the budget allows: about $1.5 per 130 full texts) |
+| `extract` | `claude-sonnet-5-5`, medium | the values the synthesis, the risk of bias and every revision rest on; the benchmark showed the largest quality gap between the two models here |
+| `rob` | `claude-haiku-5-5`, medium | drafts a person confirms |
+| `synthesis` | `claude-sonnet-5-5`, high | the conclusions; a handful of calls |
+| `feedback` | `claude-sonnet-5-5`, medium | revisions and propagation: few calls, high stakes |
+| `default.verifier` | `gpt-6.1-sol`, medium | every second reading: a third family, independent of the writer (`anthropic`) and the judge (`gemini`) |
+| `eval.models.judge` | `gemini-3.1-pro-preview`, low | evaluation; another family than the writer |
+| `eval.models.judge2` | `gpt-6.1-sol`, low | second judge of a third family, so judge agreement bounds family bias |
+| `eval.models.reviewer` | `gemini-3.8-flash`, low | Claim 1's simulated reviewer; keep it fixed across the runs you compare |
 
-Costs (benchmark sizes: about 300 records, 130 full texts, 26 included): a review runs for about $2, of which extraction with Sonnet is about $1. Haiku everywhere was $1.36; Sonnet everywhere would be about $12.
+Costs (benchmark sizes: about 300 records, 130 full texts, 26 included): a review runs for about $2, of which extraction with the stronger model is about $1. The low-cost model everywhere was $1.36; the stronger model everywhere would be about $12. A finished review's own call sizes then replace these guesses in every estimate.
 
 ## How to write a config
 
@@ -142,9 +146,9 @@ See `review/_template/topic.yaml` (a real review) and `benchmark/emicizumab_pk/t
 |---|---|
 | `model` | model name from the catalog; `auto` for a single-model local server |
 | `provider`, `pricing`, `base_url` | from the catalog; write them only for a model that is not in it (`provider`: `openai`, `gemini`, `anthropic` or `local`; `pricing`: `{input_per_m, output_per_m}` in USD) |
-| `reasoning_effort` | `low`, `medium`, `high` (Claude also `xhigh`, `max`) or null (model default) |
+| `reasoning_effort` | `low`, `medium`, `high` (the anthropic provider also `xhigh`, `max`) or null (model default) |
 | `extra_body` | extra request parameters, e.g. Qwen `chat_template_kwargs`; not passed on to a cell of another provider |
-| `fallbacks` | Claude only: `default` re-runs a declined request on another model (server-side refusal fallback) |
+| `fallbacks` | anthropic provider only: `default` re-runs a declined request on another model (server-side refusal fallback) |
 | any `llm_defaults` key | e.g. `max_tokens` for one stage |
 
 The web interface's Settings page edits this section (a table of stages and roles). A stage's cells are fixed once that stage has started (rule 6); stages not yet started can be changed freely. A model picked in the web interface for one re-run or one piece of feedback replaces the writers of that job only (never a verifier). Every call is booked to its stage and role (`usage.jsonl`, the Activity page and each stage page); the report lists the model each stage ran with.

@@ -1,0 +1,36 @@
+# Review run: aspirin_placental_mechanisms · all records · agent only.
+include:
+  - topic.yaml
+llm_defaults:                # request settings every model uses
+  api_env: ../../../api_env.yaml
+  max_tokens: 16000
+  concurrency: 12
+models:                 # models.<stage>.<role> over models.default; a started stage's are fixed
+  default: {writer: {model: claude-haiku-5-5, reasoning_effort: low}}
+  protocol: {writer: {model: claude-sonnet-5-5, reasoning_effort: medium}}
+  search: {writer: {model: claude-sonnet-5-5, reasoning_effort: medium}}
+  eligibility: {verifier: {model: claude-sonnet-5-5, reasoning_effort: low}}
+  rob: {verifier: {model: claude-sonnet-5-5, reasoning_effort: low}}   # the second look at flagged risk-of-bias drafts
+  extract: {writer: {model: claude-sonnet-5-5, reasoning_effort: medium}}
+  synthesis: {writer: {model: claude-opus-5-5, reasoning_effort: high, fallbacks: default}}   # a declined request is re-run on another model (server side)
+cache_dir: .cache
+budget:                 # USD limits of this run folder: the total, and each stage that calls a model (a number or unlimited)
+  total_usd: 90
+  stages:
+    protocol: unlimited
+    search: unlimited
+    screen: unlimited
+    eligibility: unlimited
+    snowball: unlimited
+    extract: unlimited
+    rob: unlimited
+    synthesis: unlimited
+    feedback: unlimited
+contact_email: 434107@naver.com          # Unpaywall open-access full texts need it
+pipeline:
+  human_mode: human_in_the_loop
+  fulltext_unclear: exclude
+  verify_screening: full_text
+  verify_screening_blind: false   # as when this review started (the default became true on 2026-11-18)
+  citation_chasing: false
+  verify_rob: flagged

@@ -1,0 +1,170 @@
+# Review topic: aspirin_placental_mechanisms. Edit freely; `sragent ui` checks this file when you save it.
+topic:
+  key: aspirin_placental_mechanisms
+  question: >-
+    How does aspirin modulate placental development in humans: which placental proteins, mRNAs and
+    miRNAs respond to aspirin, through which signalling pathways, and with what effect on placental
+    development, at which doses or concentrations?
+  # Plain-words eligibility; the agent turns it into atomic criteria you approve before screening.
+  seed_eligibility: >-
+    Include original studies in which aspirin, acetylsalicylic acid or salicylate is applied to
+    human placental or trophoblast cells (primary cytotrophoblast, HTR-8/SVneo, BeWo, JEG-3 and
+    similar), human placental tissue or explants, or pregnant women, and in which placental
+    development, placental proteins, mRNAs or miRNAs (for example miR-200), signalling pathways, or
+    oxidative-stress readouts (ROS, NADPH oxidase, antioxidant enzymes) are measured. Human
+    endothelial models (HUVEC, HUMEC) count when they are used as models of the placental
+    vasculature. In vitro, ex vivo and in vivo human designs all qualify. Exclude animal-only
+    studies, reviews, editorials and commentaries, and studies without aspirin exposure.
+  # Deterministic exclusions before any LLM call (sragent/rules.py).
+  screening_rules: [empty_record, conference_abstract, erratum, editorial, review, off_topic_no_abstract]
+  records:
+    source: pubmed           # the agent writes the PubMed query
+    pubmed_retmax: 20000      # most records to retrieve
+    maxdate: "2026/11/08"  # search end date
+  extraction_fields:         # kind: drug | disease turns on database term checks
+    - {name: study_design, description: "Design and model: in vitro cell study, ex vivo placental explant or tissue, in vivo human (RCT, cohort, case series with placental outcomes). State n (independent experiments, placentas or participants)."}
+    - {name: model_system, description: "Human cells or tissue studied (primary cytotrophoblast, HTR-8/SVneo, BeWo, JEG-3, HUVEC, HUMEC, villous explants, decidua, placental biopsies), their source and gestational age; whether the model stands for the placenta or for its vasculature."}
+    - {name: aspirin_exposure, kind: drug, description: "Form (aspirin, acetylsalicylic acid, salicylic acid) and dose as reported, then converted to one unit: micromolar for cells and explants (1 ug/mL = 5.55 uM; aspirin MW 180.16), mg per day for pregnant women; duration, timing (gestational week or culture time), route."}
+    - {name: comparator, kind: drug, description: "Vehicle, untreated, dose levels compared, or other agents (heparin, other NSAIDs, COX inhibitors)."}
+    - {name: clinical_context, kind: disease, description: "Pregnancy condition or risk the model represents (preeclampsia, fetal growth restriction, recurrent pregnancy loss, normal pregnancy, hypoxia or oxidative-stress challenge)."}
+    - {name: placental_development_outcome, description: "Development endpoints measured and their results with numbers: trophoblast proliferation, migration, invasion, syncytialisation, apoptosis, angiogenesis or tube formation, villous morphology, placental weight, uteroplacental Doppler; direction and size of the aspirin effect."}
+    - {name: proteins_and_markers, description: "Proteins, mRNAs and miRNAs measured (e.g. sFlt-1, PlGF, VEGF, COX-1, COX-2, PGE2, thromboxane, HIF-1a, eNOS, NOX or NADPH oxidase, Nrf2, HO-1, miR-200 family) with method (western blot, ELISA, qPCR) and the direction and magnitude of change with aspirin, with numbers and units."}
+    - {name: oxidative_stress_readouts, description: "ROS, NADPH oxidase activity, antioxidant enzymes, lipid peroxidation and related markers, with values and the aspirin effect."}
+    - {name: signalling_pathway, description: "The pathway the study tests or claims (COX/prostaglandin, NF-kB, PI3K/Akt, MAPK/ERK, Nrf2, AMPK, Wnt, others) and how it was established (inhibitor, knockdown, phosphorylation, reporter) versus inferred; keep demonstrated and speculated apart."}
+    - {name: dose_response, description: "Relationship between aspirin dose or concentration and the outcome: effective concentration, threshold, non-linear or biphasic effects, cytotoxic range; NR if one dose only."}
+    # One row per result, for the meta-analysis (meta_rows.csv). Numbers are copied as written; effect sizes are computed later, by code.
+    - name: outcome_data
+      kind: rows
+      description: "Every result that compares aspirin (or salicylate) with a control: one row per outcome x comparison x dose x time point, from text, tables and figures. All reported results, not only the main or the significant ones."
+      columns:
+        experiment: {type: text, description: "label as in the paper (Table 2, Fig 3B, Experiment 1); rows that share one control group get the same label"}
+        outcome_family: [sFlt-1, PlGF, sEng, VEGF, COX-1, COX-2, PGE2, PGI2 or 6-keto-PGF1a, thromboxane or TXB2, HIF-1a, eNOS or NO, NADPH oxidase, Nrf2 or HO-1, cytokine or inflammation marker, other protein, miRNA, other mRNA, invasion, migration, proliferation or viability, apoptosis, syncytialisation or hCG, tube formation or angiogenesis, ROS or oxidative stress, placental morphology or weight, uteroplacental Doppler, clinical outcome, other]
+        analyte_name: {type: text, description: "exact name as written, e.g. sFlt-1 in culture medium, miR-155, preeclampsia before 37 weeks"}
+        measure_level: [protein, mRNA, miRNA, enzyme activity, metabolite, cell function, tissue or clinical]
+        model_tier: [cell line, primary cells, explant or tissue, pregnant women]
+        model: {type: text, description: "HTR-8/SVneo, BeWo, primary cytotrophoblast, villous explant, maternal serum ..."}
+        condition: {type: text, description: "challenge or population this row is about: none, hypoxia, H2O2, TNF-a, preeclampsia serum, high-risk women ..."}
+        aspirin_form: [aspirin, salicylate or salicylic acid, lysine acetylsalicylate, other]
+        aspirin_dose: number
+        aspirin_dose_unit: {type: text, description: "as written: uM, mM, ug/mL, mg/day"}
+        exposure: {type: text, description: "duration and timing as written: 24 h, 1 h before the challenge, from 12 weeks to delivery"}
+        comparison_type: [aspirin vs control, dose comparison, within aspirin users, before vs after aspirin, other]
+        comparator: {type: text, description: "vehicle, untreated, placebo, lower dose ..."}
+        timepoint: {type: text, description: "when the outcome was measured"}
+        comparison_design: [independent groups, paired or same donor, not stated]
+        unit_of_n: [independent experiments, placentas or donors, participants, technical replicates, not stated]
+        n_aspirin: {type: number, description: "size of the aspirin group; for a comparison that is not aspirin vs control, the first group named in comparator"}
+        n_control: number
+        value_type: [mean, median, geometric mean, percent or proportion, number of events, not stated]
+        measure_basis: [raw value, normalised to control, change from baseline, not stated]
+        value_aspirin: {type: number, description: "the aspirin group's value of value_type (number of events: the count, with n as the group size)"}
+        value_control: number
+        value_unit: {type: text, description: "as written: pg/mL, fold of control, % of control, events"}
+        dispersion_type: [SD, SEM, 95% CI, IQR, range, not stated]
+        dispersion_aspirin: {type: number, description: "the SD or SEM, or the lower bound of an interval"}
+        dispersion_aspirin_upper: {type: number, description: "upper bound, for 95% CI, IQR or range only"}
+        dispersion_control: number
+        dispersion_control_upper: number
+        effect_reported: {type: text, description: "the effect as written when given: fold change 0.62 (95% CI 0.41-0.83), RR 0.38, -35%"}
+        p_value: {type: text, description: "as written: 0.03, <0.05, NS"}
+        direction: [increase, decrease, no change, not stated]
+        source: [text, table, figure]
+  # The quantitative synthesis of outcome_data (sragent/meta.py): which rows count, how they are grouped, which columns hold what.
+  meta_analysis:
+    field: outcome_data
+    include: {comparison_type: [aspirin vs control]}
+    # A measurement in blood and the expression of the same molecule in cells are different quantities, so what was
+    # measured is a grouping dimension of its own: nothing is pooled across settings or across readouts (2026-11-16).
+    group_by: [outcome_family, model_tier, readout]
+    min_studies: 3
+    classify:
+      - set: readout
+        column: analyte_name
+        also: [measure_level, model]       # the sample counts: PlGF in serum is not PlGF in placental tissue
+        rules:
+          # what a measurement is named after first is what it measured: "invaded cells in miR-20b-overexpressing
+          # cells" is an invasion assay, not a miRNA level
+          - {label: function / phenotype, pattern: '^(?:[^\s,;(]+[\s-]+){0,3}(invasi|invaded|migrat|prolifer|viabil|apopto|tube format|wound|cilia|cilium|closure|fusion|syncyti)'}
+          - {label: phosphorylation (activation), pattern: 'phospho|phosphoryl|\bp-(?:ERK|AKT|p38|p65|JNK|IKK|I[κk]B|NF|STAT|eNOS|S6|AMPK|c-Jun|c-Fos|Smad|mTOR|Raptor|GSK|Src|FAK|Tyr|Ser|Thr)|/\s*(total\s+)?(STAT3|Raptor|p65|NF-?k?B|IKK|IkBa|ERK|Akt|JNK|c-Jun|c-Fos)\b'}
+          - {label: enzyme activity, pattern: 'activity|zymograph|\bactivation\b'}
+          - {label: promoter / DNA binding, pattern: 'promoter|luciferase|reporter|chip|dna.binding'}
+          - {label: release / circulating level, pattern: 'in (culture )?medium|supernatant|conditioned|secret|release|\bserum\b|\bplasma\b|urinar|circulat'}
+          - {label: mRNA level, pattern: '\bmrna\b|transcript|qpcr|rt-?pcr'}
+          - {label: miRNA level, pattern: '\bmir-?\d|microrna'}
+          - {label: protein level, pattern: 'protein|western|immunoblot|expression|allred|immunohisto'}
+          - {label: function / phenotype, pattern: 'invasi|migrat|prolifer|viabil|apopto|tube|cili|fusion|closure|wound|adhesion|morpholog'}
+        otherwise:
+          column: measure_level
+          map:
+            protein: protein level
+            mRNA: mRNA level
+            miRNA: miRNA level
+            enzyme activity: enzyme activity
+            metabolite: metabolite level
+            cell function: function / phenotype
+            tissue or clinical: tissue or clinical outcome
+    columns:
+      treated: {n: n_aspirin, value: value_aspirin, spread: dispersion_aspirin, upper: dispersion_aspirin_upper}
+      control: {n: n_control, value: value_control, spread: dispersion_control, upper: dispersion_control_upper}
+      value_type: value_type
+      spread_type: dispersion_type
+      normalised: {column: measure_basis, value: normalised to control}
+      # a ratio of two changes from baseline means nothing (19 rows had been used, 12 in pooled groups); left out 2026-11-25
+      change: {column: measure_basis, value: change from baseline}
+      binary_only_if: {column: unit_of_n, values: [participants, placentas or donors]}
+      # internal validity only: dose_relevance and model_relevance rate how well a study applies to the question, and
+      # made 142 of 172 studies "high" overall (44 for the dose alone); checked 2026-11-11
+      risk_of_bias_high: {judgment: high, domains: [replication_and_controls, measurement_validity, confounding_and_allocation, selective_reporting]}
+      direction: direction
+    refine:        # finer groups from the analyte name, by rules (first match wins); agreed 2026-11-10
+      - when: {outcome_family: clinical outcome}
+        column: analyte_name
+        set: outcome_family
+        rules:
+          - {label: composite outcome, pattern: 'composite'}     # several outcomes in one count: not pooled with any of them (2026-11-25)
+          - {label: preterm or early preeclampsia, pattern: '(preterm|early|<\s*3[2-7]|before 37).*(pre-?eclampsia|\bpe\b)|(pre-?eclampsia|\bpe\b).*(<\s*3[2-7]|before 37|preterm|early)'}
+          - {label: preeclampsia, pattern: 'pre-?eclampsia|\bpe\b'}
+          - {label: proteinuria, pattern: 'proteinuri|urinary protein'}
+          - {label: gestational hypertension or blood pressure, pattern: 'hypertensi|\bpih\b|blood pressure|\bsbp\b|\bdbp\b'}
+          - {label: fetal growth restriction or SGA, pattern: 'small.for.gestational|\bsga\b|\biugr\b|\bfgr\b|growth restriction|centile|low birth'}
+          - {label: birth weight, pattern: 'birth ?weight|neonatal weight|fetal weight'}
+          - {label: preterm birth, pattern: 'preterm (birth|delivery)|\bptb\b'}
+          - {label: gestational age at delivery, pattern: 'gestational age at delivery|week at delivery|delivery after'}
+          - {label: pregnancy loss or perinatal death, pattern: 'miscarriage|stillbirth|perinatal mortality|death|pregnancy loss|abortion'}
+          - {label: live birth, pattern: 'live.?birth|viable infant'}
+          - {label: placental abruption, pattern: 'abrupt'}
+        otherwise: other
+      - when: {outcome_family: [other, other protein]}
+        column: analyte_name
+        set: outcome_family
+        rules:
+          - {label: PAPP-A, pattern: 'papp'}
+          - {label: PP13, pattern: 'pp-?13'}
+          - {label: endothelin-1, pattern: '\bet-1\b|endothelin'}
+          - {label: proteinuria, pattern: 'proteinuri|urinary protein'}
+          - {label: fibronectin, pattern: 'fibronectin'}
+          - {label: platelet function, pattern: 'platelet|pfa-100|closure time'}
+      # a ratio of two analytes is its own quantity, not the level of either, whatever family it was extracted under;
+      # a ratio and its inverse are kept apart (their directions are opposite); agreed 2026-11-25
+      - column: analyte_name
+        set: outcome_family
+        replace: true
+        rules:
+          - {label: sFlt-1/PlGF ratio, pattern: 'sflt-?1\s*/\s*plgf'}
+          - {label: prostacyclin/thromboxane ratio, pattern: '(6-keto|pgf1|pgi2|prostacyclin)[^/]{0,30}(/|-to-)[^/]{0,30}(txb2|txa2|thromboxane)'}
+          - {label: thromboxane/prostacyclin ratio, pattern: '(txb2|txa2|thromboxane)[^/]{0,20}/[^/]{0,30}(6-keto|pgf1|pgi2|prostacyclin)'}
+          - {label: activin/FSTL3 ratio, pattern: 'activin\s*/\s*follistatin-like'}
+          - {label: activin/follistatin ratio, pattern: 'activin\s*/\s*follistatin'}
+          - {label: Bcl-2/Bax ratio, pattern: 'bcl-?2\s*/\s*bax'}
+    # animal experiments reported inside included papers (46 rows in 13 studies; the review asks about human cells, tissue and women)
+    exclude:
+      - {column: model, pattern: '\b(mouse|mice|murine|rats?|rodent|rabbit|sheep|animal)\b', label: animal model}
+    same_study: [[37058400, 38151219]]     # ASPRE trial, two secondary analyses (Rolnik 2023, 2024)
+  rob_tool_name: In-vitro and clinical placental study quality
+  rob_domains:
+    - {name: dose_relevance, description: "Is the aspirin concentration within the human-achievable range (plasma salicylate at low-dose aspirin is low micromolar), or justified if higher?"}
+    - {name: model_relevance, description: "Is the model a valid stand-in for human placental development (primary trophoblast or tissue versus transformed lines; endothelial lines as vascular proxies)?"}
+    - {name: replication_and_controls, description: "Independent biological replicates, vehicle and positive controls, blinding of measurements where applicable. What n counts: independent experiments, placentas or participants (sound) versus technical replicates or wells of one experiment, or n not stated (a concern: the precision is overstated)."}
+    - {name: measurement_validity, description: "Validated assays and antibodies, quantified images, appropriate statistics for the readouts."}
+    - {name: confounding_and_allocation, description: "For clinical and ex vivo studies: allocation quality, baseline differences, indication for aspirin, confounder control."}
+    - {name: selective_reporting, description: "All measured markers and endpoints reported; consistency between methods and results."}

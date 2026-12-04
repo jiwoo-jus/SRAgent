@@ -89,7 +89,7 @@ Checked against the run's store on 2026-11-17.
 - The earlier notes here (the false out-of-date search, the forwarded count, not confirming risk-of-bias drafts
   after a synthesis exists) are settled: N3 is done, and N4 is a display fix only.
 
-**To do in this review at the next update (kept open on 2026-11-25; the first and third are paid, cost first):**
+**To do in this review at the next update (kept open on 2026-11-25; the first and third are paid, cost first; on 2026-12-03 the run still shows 12 statements out of date and 63 open flags):**
 
 1. Done 2026-11-25 (`synthesis.verify`, a new operation: the statements not checked yet; $0.01): of the 11, the
    self-check found S22 unsupported and S40 partly supported for a reason that matters: they kept their own words
@@ -529,7 +529,14 @@ and sFlt-1/PlGF (cells and clinical trials) as the first outcome groups to pool.
 
 ## Order
 
-**A → B → C → D → E → F → G → H → I**; J ran alongside: J1-J6 done; what is left is under J5, "Still to do". A to I are done: 24 and 25 off until measured, I not yet run on the real services.
+**A → B → C → D → E → F → G → H → I**; J ran alongside: J1-J6 done. A to I are done: 24 and 25 measured and off (no gain), I not yet run on the real services.
+
+What is left (checked 2026-12-03):
+
+- Chunk I on the real services: one screening batch and one live call with a reply shape on each of the openai and gemini providers (cents; cost first).
+- J6: figure reading runs only when asked (Data extraction → Read figures), not after extraction by a setting; PMC PDFs for studies whose text came without one are not fetched.
+- The planning stage of the report for readers (07): designed, not built. The aspirin review's `report_plan.yaml` passes its check against the current analysis (21 pooled groups).
+- In the aspirin review, items 2 and 3 above (S41-S46 for a person; writing the synthesis again for S47-S52).
 
 | Dependency | Why |
 |---|---|

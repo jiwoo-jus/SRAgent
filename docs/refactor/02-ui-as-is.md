@@ -156,15 +156,17 @@ one on every "Test model" click.
 
 ## 8. Things the screenshots make visible
 
-- `docs/ui_steps.png`: the stepper says "7 of 8 steps done" for a review with nine pipeline stages;
+The screenshots are in `docs/refactor/as-is/` (taken 2026-10-19, before the refactor); `docs/` holds the current ones.
+
+- `docs/refactor/as-is/ui_steps.png`: the stepper says "7 of 8 steps done" for a review with nine pipeline stages;
   "Run to here" only appears on hover.
-- `docs/ui_run.png`: every stage row says "fixed: stage started" in a finished review; the verifier is a
+- `docs/refactor/as-is/ui_run.png`: every stage row says "fixed: stage started" in a finished review; the verifier is a
   row of the same table although it is a role; the Agent model picker is hidden yet still submitted.
-- `docs/ui_todo_rob.png`: one screen holds 14 RoB rows with a Change button each, while the same edit
+- `docs/refactor/as-is/ui_todo_rob.png`: one screen holds 14 RoB rows with a Change button each, while the same edit
   exists on each study page with a different form.
-- `docs/ui_study_page.png`: the study page is the only place that shows an impact preview, and only
+- `docs/refactor/as-is/ui_study_page.png`: the study page is the only place that shows an impact preview, and only
   after "Edit" is pressed.
-- `docs/ui_fulltexts.png`: the Full texts page is effectively a stage page for retrieval; it is the only
+- `docs/refactor/as-is/ui_fulltexts.png`: the Full texts page is effectively a stage page for retrieval; it is the only
   stage that has one.
 
 ---

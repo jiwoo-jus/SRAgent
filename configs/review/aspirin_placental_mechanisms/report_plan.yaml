@@ -1,0 +1,1178 @@
+title: 'How aspirin acts on the human placenta: a systematic review and meta-analysis of molecular, cellular and clinical
+  evidence'
+kicker: Systematic review · agent-drafted report for the review team
+note: Draft for the review team. Every number comes from the extracted rows and is recomputed when the report is rendered;
+  every citation is an included study. The narrative is the agent's reading of those rows and needs the team's judgement before
+  it is submitted anywhere.
+summary:
+- '**The placenta responds to aspirin, not only the platelet.** {{n:studies_with_results}} of the {{n:included}} included
+  studies report a result comparing aspirin with a control in human placental cells, tissue or pregnant women; {{n:rows_used}}
+  of {{n:rows}} extracted results carried enough numbers for an effect size.'
+- '**The most consistent cellular signal is restored trophoblast motility.** Invasion is higher in {{dir:trophoblast invasion|increase|cells}}
+  studies that measured it, pooled at {{pool:invasion · cell line · function / phenotype|ratio of means}} in cell lines, and
+  so is migration ({{pool:migration · cell line · function / phenotype|ratio of means}}), in every case against a stressed
+  control. No study in pregnant women measured either, so this finding has no in-vivo counterpart here.'
+- '**Anti-angiogenic and oxidative mediators fall, in the blood and in the cells separately.** sFlt-1 falls in {{dir:sFlt-1|decrease|women}}
+  of the studies that measured it in the serum of pregnant women and in {{dir:sFlt-1|decrease|cells}} of those that measured
+  it in cells or tissue; circulating thromboxane falls ({{pool:thromboxane or TXB2 · pregnant women · release / circulating
+  level|ratio of means}}) while prostacyclin is largely unchanged; and apoptosis decreases in {{dir:apoptosis|decrease|cells}}
+  of the cell studies.'
+- '**The clinical counterpart is a lower risk of fetal growth restriction** ({{pool:clinical outcome: fetal growth restriction
+  or SGA · pregnant women|risk ratio}}), while the pooled estimate for preeclampsia across all designs is imprecise ({{pool:clinical
+  outcome: preeclampsia · pregnant women|risk ratio}}).'
+- '**The evidence is weaker than it looks.** Most cell-study effect sizes were read from figures rather than reported as numbers,
+  concentrations are usually far above those reached by low-dose aspirin, and few studies test the pathway they claim. Nothing
+  here is counted or pooled across settings or across kinds of measurement: a concentration in blood and the expression of
+  the same molecule in tissue are never one number.'
+sections:
+- title: Abstract
+  id: abstract
+  content:
+  - p: '**Background.** Low-dose aspirin lowers the risk of preeclampsia and fetal growth restriction, and the platelet explanation,
+      irreversible inhibition of cyclooxygenase-1, does not account for the changes reported in trophoblast behaviour, anti-angiogenic
+      factor release and oxidative balance in the placenta itself.'
+  - p: '**Objective.** To establish which placental molecules and functions respond to aspirin, in which direction, through
+      which pathways, at which concentrations, and how that evidence relates to what pregnant women receive.'
+  - p: '**Methods.** PubMed was searched to {{n:search_date}}; no other database, trial registry or grey-literature source
+      was searched. Eligible studies reported original data on aspirin or salicylate in human trophoblast or placental cells,
+      human placental tissue, human endothelial cells used as a model of the placental vasculature, or pregnant women, and
+      measured placental development, placental proteins, mRNAs or miRNAs, signalling pathways or oxidative-stress readouts.
+      {{n:identified}} records were identified, {{n:screened}} screened and {{n:assessed}} full texts assessed. Screening,
+      extraction and quality assessment were carried out by an AI agent against pre-specified criteria, each judgement linked
+      to the sentences it rests on; {{n:human_decisions}} decisions were made by a person. No sample was screened independently
+      by two reviewers, so no agreement statistic is reported. Results were extracted one per outcome, comparison, dose and
+      time point. Effect sizes (ratio of means, risk ratio) were pooled by random effects with the Hartung-Knapp interval,
+      within groups that keep the exposure route, the model and the kind of measurement apart. Certainty of evidence was not
+      rated formally and reporting bias across studies was not assessed.'
+  - p: '**Results.** {{n:included}} studies were included, of which {{n:studies_with_results}} reported a comparison of aspirin
+      with a control: {{n:studies:cells}} with aspirin added in vitro, {{n:studies:exvivo}} in cells or tissue from women
+      who had taken aspirin, and {{n:studies:women}} in pregnant women. Of {{n:rows}} extracted results, {{n:rows_used}} carried
+      enough numbers for an effect size, giving {{n:pooled_groups}} pooled groups. Trophoblast invasion ({{pool:invasion ·
+      cell line · function / phenotype|ratio of means}}) and migration ({{pool:migration · cell line · function / phenotype|ratio
+      of means}}) were higher with aspirin in cell lines, in every case against a stressed control. In pregnant women, circulating
+      thromboxane fell ({{pool:thromboxane or TXB2 · pregnant women · release / circulating level|ratio of means}}) and the
+      risk of fetal growth restriction was lower ({{pool:clinical outcome: fetal growth restriction or SGA · pregnant women
+      · tissue or clinical outcome|risk ratio}}), while the estimate for preeclampsia across all designs was imprecise ({{pool:clinical
+      outcome: preeclampsia · pregnant women · tissue or clinical outcome|risk ratio}}).'
+  - p: '**Limitations.** One database; most in-vitro effect sizes were read from figures rather than reported as numbers;
+      the unit of analysis in cell studies is usually unstated, so their intervals are optimistic; the concentrations tested
+      are mostly far above those low-dose aspirin reaches; {{n:high_risk}} of {{n:included}} studies are rated at high risk
+      of bias on at least one domain; and the clinical studies are not a complete set of aspirin trials, so the clinical estimates
+      here should not be read as a trial meta-analysis.'
+  - p: '**Conclusions.** The placental evidence is consistent in direction with a placental action of aspirin on motility,
+      apoptosis and anti-angiogenic and oxidative mediators, but it rests on concentrations women do not reach and on values
+      read from figures, and it has almost no in-vivo counterpart for the cellular findings.'
+  - p: '**Registration.** [To be completed by the review team: PROSPERO registration number, or a statement that the review
+      was not registered.] **Funding.** [To be completed.] **Competing interests.** [To be completed.]'
+- title: Methods
+  id: methods
+  content:
+  - p: This review follows PRISMA 2020. The full protocol, the criteria as applied, every extracted value with its source
+      sentences, and the quality judgements are in the accompanying verification report, which is generated from the same
+      data as this manuscript.
+  - h: Eligibility and sources
+  - p: 'Studies had to report original data on aspirin or salicylate in one of four human models: trophoblast or placental
+      cells, placental tissue or explants, endothelial cells used as a model of the placental vasculature, or pregnant women;
+      and to measure at least one placental development endpoint, protein, mRNA, miRNA, signalling pathway or oxidative-stress
+      readout. Animal-only studies, reviews without original data and studies with no relevant outcome were excluded. PubMed
+      was searched to {{n:search_date}} with no language or design limits. Searching one database is a limitation of this
+      review: Embase, Web of Science, CENTRAL and Scopus were not searched, the strategy was not peer-reviewed (PRESS), and
+      trial registries were not searched.'
+  - h: Selection, extraction and quality
+  - p: '{{n:identified}} records were identified and {{n:screened}} screened after duplicates and records with no article
+      record were removed; {{n:sought}} full texts were sought and {{n:assessed}} assessed, of which {{n:excluded_fulltext}}
+      were excluded ({fig:prisma}). Each criterion was assessed separately, with the sentences supporting it, and the decision
+      followed from those assessments by rule. All of this work was done by an AI agent; {{n:human_decisions}} decisions were
+      made by a person, and the team has not yet reviewed every judgement. No part of the record set was screened independently
+      by a second reviewer, so no inter-rater agreement is reported; this is the principal process limitation of an agent-conducted
+      review and should be read as such.'
+  - p: 'Results were extracted one per outcome, comparison, dose and time point, with the sentences that support each value.
+      Study quality was assessed in six domains (the verification report lists them with their judgements). Two caveats belong
+      here rather than in the results: the domain that asks whether the concentration tested is one a patient reaches is a
+      judgement about applicability rather than internal validity, and the domain that covers replication, controls and blinding
+      mixes three questions that a study can fail separately. Both are reported as they were applied.'
+  - h: How results were brought together
+  - p: 'Several included papers report animal experiments alongside their human work; those results are left out by rule ({{n:rows_left_out:animal
+      model}} results) and the characteristics table states which arm was extracted. Nothing is counted or pooled across the
+      three settings (aspirin added in vitro; cells or tissue from women who took aspirin; pregnant women who took aspirin)
+      or across kinds of measurement (protein level, transcript, phosphorylation, enzyme activity, release into blood or medium,
+      function). Where a value, a group size and a measure of spread were reported for both groups, the log ratio of means
+      (continuous) or log risk ratio (binary) was computed, with medians converted to means by the method of Wan and colleagues.
+      Groups of at least three studies were pooled by random effects (DerSimonian-Laird between-study variance) with the Hartung-Knapp
+      confidence interval; I² is reported for every group and a prediction interval only where at least five studies support
+      one. Sensitivity analyses leave out values read from figures and studies at high risk of bias. Reporting bias across
+      studies was not assessed and certainty of evidence was not rated with GRADE: both are stated here as pre-specified omissions,
+      not oversights.'
+  - p: Concentrations were converted to micromolar (aspirin 180.16 g/mol) and daily doses kept as milligrams per day. The
+      concentration band used throughout as the range low-dose aspirin reaches in plasma, 10 to 100 µM, is the band this review
+      judges against; **[the team must supply the pharmacokinetic citation for this band before submission]**. A reported
+      concentration above 100 mM is treated as a unit misprint and left off the dose scale, while its direction of effect
+      is still counted; {tab:dose-check} lists every study on its scale.
+- title: What this review asked and what it found
+  id: overview
+  content:
+  - p: Low-dose aspirin is the only drug that reduces the risk of preeclampsia, yet how it acts is still argued over. The
+      platelet explanation, irreversible inhibition of cyclooxygenase-1 and of thromboxane synthesis, is well established,
+      but it does not account for the findings that aspirin changes trophoblast behaviour, anti-angiogenic factor release
+      and oxidative balance in the placenta itself. This review asks which placental proteins, mRNAs and miRNAs respond to
+      aspirin, through which pathways, and with what effect on placental development, at which concentrations.
+  - p: '{{n:included}} studies met the criteria: human placental or trophoblast cells, human placental tissue, human endothelial
+      cells used as a model of the placental vasculature, or pregnant women ({fig:prisma}). Their results were extracted as
+      {{n:rows}} individual results, one per outcome, comparison, dose and time point, each with the sentences that support
+      it. {{n:rows_used}} carried a value for both groups with a group size and a measure of spread, and so could be turned
+      into an effect size; the rest are summarised by the direction of effect alone.'
+  - figure:
+      id: prisma
+      type: prisma
+      caption: Study selection.
+  - p: '{fig:map} shows where the evidence sits: which molecules and functions have been measured, and in which model. The
+      concentration of the evidence in immortalised cell lines, and its thinness in primary trophoblast and in pregnant women,
+      is itself a finding.'
+  - figure:
+      id: map
+      type: evidence_map
+      min_studies: 2
+      caption: Evidence map. Number of studies reporting each molecule or function, by model. Only items reported by at least
+        two studies are shown. Results from animal experiments described inside the included papers are left out.
+- title: What aspirin does in the placenta
+  id: mechanism
+  content:
+  - p: '{fig:mech} summarises the cell and tissue work in one picture, at two levels: the stresses used to model placental
+      dysfunction, the six families of molecular response that aspirin changes, the cellular and vascular functions those
+      responses end in, and the placental outcome beyond them. The direction beside each item is the direction most studies
+      report, and the note counts them. The studies in pregnant women are counted on their own throughout, and are the subject
+      of the clinical section.'
+  - figure:
+      id: mech
+      type: mechanism_map
+      intervention: Aspirin / salicylate
+      inputs:
+      - Hypoxia
+      - H2O2, TNF-α, LPS
+      - sFlt-1, fibronectin, miR-200, STOX1
+      - Preeclampsia serum
+      outputs:
+      - Uteroplacental perfusion
+      - Placental development
+      - Fetal growth
+      - Preeclampsia
+      loop: impaired placentation sustains the stress
+      panels:
+      - domain: angio
+        items:
+        - sFlt-1
+        - PlGF
+        - VEGF
+        - HIF-1α
+      - domain: invasion
+        items:
+        - MMP-2/9
+        - ZEB1/2
+        - primary cilia
+        - fibronectin
+      - domain: oxidative
+        items:
+        - ROS
+        - MDA / lipid peroxidation
+        - SOD / CAT / GSH
+        - NRF2 / HO-1
+      - domain: survival
+        items:
+        - Bcl-2 / Bax
+        - caspase
+        - CREB
+        - autophagy (ATG, LC3)
+      - domain: inflammation
+        items:
+        - NF-κB
+        - TNF-α
+        - IL-6
+        - IL-8
+        - IL-1β
+      - domain: prostanoid
+        items:
+        - thromboxane
+        - prostacyclin
+        - PGE2
+        - COX-1/2 (PGHS)
+        - lipoxin / 15-HETE
+      - domain: function
+        items:
+        - trophoblast invasion
+        - trophoblast migration
+        - apoptosis
+        - proliferation / viability
+        - tube formation
+        - syncytialisation / hCG
+      caption: 'What aspirin changes in placental cells and tissue, by level: six families of molecular response and the cellular
+        functions they end in. The arrow beside an item is the direction most studies report with aspirin, and the note counts
+        the studies; items with results in both directions are marked as mixed. Directions, not effect sizes. Only the cell,
+        primary-cell and tissue studies are counted here; the studies in pregnant women are in {tab:targets} and in the clinical
+        section.'
+      setting: cells
+  - p: 'The same information per study is in {fig:dirs}: one mark per study and model, so that agreement and disagreement
+      are visible where the results could not be pooled. {tab:targets} lists each molecule with the aspirin doses the studies
+      used, one summarising direction and the studies behind it, with the cell and tissue work and the work in pregnant women
+      on separate lines.'
+  - figure:
+      id: dirs
+      type: direction_plot
+      min_studies: 2
+      caption: 'Effect direction plot. One mark per study and model; a study reporting results in both directions on an item
+        is marked as mixed. These are counts of direction, not effect sizes, and studies are not weighted. Rows are grouped
+        by level: the molecular families first, then the cellular and vascular functions they end in. A molecule carries the
+        function this review''s cascades place it upstream of ({fig:pw-angio}, {fig:pw-cell}); that arrow is the plan''s reading
+        of the pathways, not a measured association.'
+  - p: 'The cascades themselves are in {fig:pw-angio} and {fig:pw-cell}: what aspirin binds or lowers first, what each step
+      changes, and where the chain reaches a placental function. A node carries what this review found for it, counted separately
+      for the cells and tissue and for the pregnant women, so a node with no mark is a step the included studies did not measure.'
+  - figure:
+      id: pw-angio
+      type: pathway
+      heading: 'Angiogenic and vascular axis: from aspirin to vessel tone'
+      note: Edges are the steps the included studies test or propose; a node reports what this review's studies found for
+        it.
+      nodes:
+      - id: asa
+        label: Aspirin
+        sub: 50 µM – 3 mM in vitro
+        kind: drug
+      - id: cox1
+        label: COX-1 (PGHS-1)
+        concept: COX-1/2 (PGHS)
+        kind: upstream
+      - id: jnk
+        label: JNK
+        concept: JNK / AP-1
+        kind: upstream
+      - id: nfkb
+        label: IKK / NF-κB
+        concept: NF-κB
+        kind: upstream
+      - id: ap1
+        label: AP-1 (c-Jun/c-Fos)
+        sub: FLT1 promoter binding
+        kind: mediator
+        dir: decrease
+        note: 1 study (ChIP)
+      - id: mir155
+        label: miR-155
+        concept: miR-155
+        kind: mediator
+      - id: sflt
+        label: sFlt-1 (VEGFR-1)
+        concept: sFlt-1
+        kind: effector
+      - id: txa2
+        label: Thromboxane A2
+        concept: thromboxane
+        kind: effector
+      - id: pgi2
+        label: Prostacyclin (PGI2)
+        concept: prostacyclin
+        kind: effector
+      - id: vegf
+        label: Free VEGF / PlGF
+        concept: PlGF
+        kind: mediator
+      - id: enos
+        label: eNOS
+        concept: eNOS / NO
+        kind: effector
+      - id: 'no'
+        label: Nitric oxide (NO)
+        kind: mediator
+      - id: sgc
+        label: sGC → cGMP
+        sub: soluble guanylyl cyclase
+        kind: mediator
+      - id: pkg
+        label: PKG
+        sub: myosin light-chain phosphatase
+        kind: mediator
+      - id: relax
+        label: Vascular relaxation
+        sub: uteroplacental perfusion
+        kind: function
+      - id: angio
+        label: Angiogenesis
+        concept: tube formation
+        kind: function
+      - id: doppler
+        label: Uteroplacental Doppler
+        concept: uterine artery Doppler
+        kind: function
+      edges:
+      - from: asa
+        to: cox1
+        label: acetylates Ser529
+        effect: inhibits
+      - from: asa
+        to: jnk
+        label: lowers p-JNK
+        effect: inhibits
+      - from: asa
+        to: nfkb
+        label: lowers p-IKKα/β, p-p65
+        effect: inhibits
+      - from: jnk
+        to: ap1
+        label: p-c-Jun, p-c-Fos
+      - from: ap1
+        to: sflt
+        label: FLT1 transcription
+      - from: cox1
+        to: sflt
+        label: COX-1 dependent
+      - from: cox1
+        to: txa2
+        label: platelet TXA2
+      - from: cox1
+        to: pgi2
+        label: largely spared
+      - from: nfkb
+        to: mir155
+        label: MIR155HG promoter
+      - from: mir155
+        to: enos
+        label: eNOS 3'UTR
+        effect: inhibits
+      - from: sflt
+        to: vegf
+        label: sequesters VEGF/PlGF
+        effect: inhibits
+      - from: vegf
+        to: enos
+        label: VEGFR-2 → Akt Ser1177
+      - from: enos
+        to: 'no'
+        label: L-arginine → NO
+      - from: 'no'
+        to: sgc
+        label: activates sGC
+      - from: sgc
+        to: pkg
+        label: cGMP
+      - from: pkg
+        to: relax
+        label: lowers Ca²⁺ sensitivity
+      - from: txa2
+        to: relax
+        label: vasoconstriction
+        effect: inhibits
+      - from: pgi2
+        to: relax
+        label: vasodilation
+      - from: vegf
+        to: angio
+        label: endothelial tube formation
+      - from: relax
+        to: doppler
+        label: resistance
+      caption: Angiogenic and vascular cascade. Aspirin's three entry points (COX-1, JNK/AP-1, IKK/NF-κB) converge on sFlt-1
+        and on eNOS. A mark and a count on a node are what this review's studies found for it; a node without them was not
+        measured in any included study, which is where the chain to vessel tone becomes inference rather than evidence. Each
+        node counts the cell and tissue studies and the studies in pregnant women on their own lines; the mark and the readout
+        line are the cell and tissue evidence.
+      flow: down
+      settings:
+      - cells
+      - women
+  - figure:
+      id: pw-cell
+      type: pathway
+      heading: 'Trophoblast axis: oxidative balance, survival and invasion'
+      note: Each chain is from a study that tested it with an inhibitor, a knockdown or a reporter.
+      nodes:
+      - id: asa
+        label: Aspirin
+        sub: 50 µM – 1 mM in vitro
+        kind: drug
+      - id: nox
+        label: NOX4 / p22phox / p47phox
+        concept: NOX / NADPH oxidase
+        kind: upstream
+      - id: nrf2
+        label: NRF2
+        concept: NRF2 / HO-1
+        kind: upstream
+      - id: creb
+        label: CREB
+        concept: CREB
+        kind: upstream
+      - id: mir200
+        label: miR-200 family
+        concept: miR-200 family
+        kind: upstream
+      - id: fn
+        label: Fibronectin
+        concept: fibronectin
+        kind: upstream
+      - id: mir20b
+        label: miR-20b-5p
+        concept: miR-20b-5p
+        kind: upstream
+      - id: ros
+        label: ROS
+        concept: ROS
+        kind: mediator
+      - id: anti
+        label: HO-1, NQO1, GCLC/GCLM
+        sub: antioxidant programme
+        kind: mediator
+        dir: increase
+        note: 1 study (shRNA)
+      - id: sodcat
+        label: SOD, CAT, GSH
+        concept: SOD / CAT / GSH
+        kind: mediator
+      - id: mda
+        label: MDA, 8-oxo-dG
+        concept: MDA / lipid peroxidation
+        kind: mediator
+      - id: bcl
+        label: Bcl-2 / Bax
+        concept: Bcl-2 / Bax
+        kind: mediator
+      - id: casp
+        label: Caspase-9 / -3
+        concept: caspase
+        kind: mediator
+      - id: zeb
+        label: ZEB1 / ZEB2
+        concept: ZEB1/2
+        kind: mediator
+      - id: ecad
+        label: E-cadherin
+        concept: E-cadherin
+        kind: mediator
+      - id: akt
+        label: Akt / ERK / p38
+        concept: AKT / PI3K / mTOR
+        kind: mediator
+      - id: mmp
+        label: MMP-2 / MMP-9
+        concept: MMP-2/9
+        kind: mediator
+      - id: atg
+        label: ATG16L1 / ATG7
+        concept: autophagy (ATG, LC3)
+        kind: mediator
+      - id: cilia
+        label: Primary cilia
+        concept: primary cilia
+        kind: effector
+      - id: shh
+        label: SHH / PTCH / GLI1
+        concept: SHH / GLI
+        kind: effector
+      - id: apop
+        label: Apoptosis
+        concept: apoptosis
+        kind: function
+      - id: inv
+        label: Trophoblast invasion
+        concept: trophoblast invasion
+        kind: function
+      - id: mig
+        label: Trophoblast migration
+        concept: trophoblast migration
+        kind: function
+      edges:
+      - from: asa
+        to: nox
+        label: lowers Nox4
+        effect: inhibits
+      - from: asa
+        to: nrf2
+        label: activates
+      - from: asa
+        to: creb
+        label: raises p-CREB
+      - from: asa
+        to: mir200
+        label: lowers miR-141/200a/429
+        effect: inhibits
+      - from: asa
+        to: fn
+        label: lowers expression
+        effect: inhibits
+      - from: asa
+        to: mir20b
+        label: lowers
+        effect: inhibits
+      - from: nox
+        to: ros
+        label: superoxide
+      - from: nrf2
+        to: anti
+        label: ARE transcription
+      - from: anti
+        to: ros
+        label: scavenging
+        effect: inhibits
+      - from: anti
+        to: sodcat
+        label: restores
+      - from: ros
+        to: mda
+        label: lipid peroxidation
+      - from: ros
+        to: apop
+        label: mitochondrial injury
+      - from: creb
+        to: bcl
+        label: Bcl-2 transcription
+      - from: bcl
+        to: casp
+        label: cytochrome c release
+        effect: inhibits
+      - from: casp
+        to: apop
+        label: execution
+      - from: mir200
+        to: zeb
+        label: 3'UTR repression
+        effect: inhibits
+      - from: zeb
+        to: ecad
+        label: represses
+        effect: inhibits
+      - from: ecad
+        to: inv
+        label: epithelial-mesenchymal transition
+      - from: fn
+        to: akt
+        label: integrin signalling
+      - from: akt
+        to: mmp
+        label: transcription
+      - from: mmp
+        to: inv
+        label: matrix degradation
+      - from: mir20b
+        to: atg
+        label: 3'UTR repression
+        effect: inhibits
+      - from: atg
+        to: cilia
+        label: autophagy
+      - from: cilia
+        to: shh
+        label: ciliary signalling
+      - from: shh
+        to: inv
+        label: GLI1 targets
+      - from: akt
+        to: mig
+        label: motility
+      - from: ros
+        to: inv
+        label: impairs
+        effect: inhibits
+      caption: Trophoblast cascade. Aspirin's six entry points and the chains that lead from them to apoptosis, invasion and
+        migration. The chains marked with a knockdown or inhibitor in the text are the ones that were tested rather than inferred.
+        Each node counts the cell and tissue studies and the studies in pregnant women on their own lines; the mark and the
+        readout line are the cell and tissue evidence.
+      settings:
+      - cells
+      - women
+  - table:
+      id: targets
+      type: concepts
+      min_studies: 2
+      caption: Molecules and functions that respond to aspirin in the placenta, with the doses used, one summarising direction,
+        the direction each study reports, and the models it was measured in. The three settings (aspirin added in vitro; cells
+        or tissue from women who took aspirin; pregnant women) are separate lines and are never added together.
+      foot: 'A study appears once per item and setting, with its overall direction for that item. "Direction overall" is the
+        direction most studies report: consistent when at least three quarters of them agree, majority when more than half,
+        inconsistent when no direction has a majority. Doses are the range the studies used, as a concentration where aspirin
+        was added in vitro and as a daily dose where a woman took it. References are the first twelve studies per row.'
+  - p: '{tab:modulation} separates the kind of change: whether aspirin alters how much of a protein is present, how much of
+      it is in its activated form, what it does, or how much of it is released into blood or culture medium. These are the
+      same classes the pooling groups by, so a table row and a pooled estimate always mean the same quantity. The distinction
+      changes what can be claimed. In cells and tissue, sFlt-1 falls as transcript and as released protein while the cellular
+      protein is mixed; in pregnant women only the circulating concentration was ever measured, so the review has no evidence
+      either way about sFlt-1 inside the placenta of a treated woman. NF-κB, Akt, ERK and JNK appear almost only as a phosphorylated
+      fraction, with total protein hardly measured, so what those studies show is an effect on signalling and not evidence
+      that aspirin changes how much of these proteins a cell makes.'
+  - table:
+      id: modulation
+      type: modulation
+      caption: 'What kind of change aspirin produces in each molecule, in each setting: expression (mRNA or protein), activation
+        (phosphorylation), enzyme activity, release into blood or medium, or a cell function. A molecule appears once per
+        setting and kind of measurement.'
+      foot: Direction is counted per study, setting and kind of measurement. The classes are the ones the quantitative synthesis
+        groups by (the review's topic file), read from the wording of the measurement and the sample, falling back to the
+        study's own measure type.
+- title: Angiogenic balance
+  id: angio
+  content:
+  - p: 'sFlt-1 is the most consistently reported target, and the two settings have to be read apart. In pregnant women, {{dir:sFlt-1|decrease|women}}
+      studies that measured sFlt-1 in serum report a fall with aspirin and none reports a rise. In cells and tissue the picture
+      is weaker: {{dir:sFlt-1|decrease|cells}} studies report a fall, {{dir:sFlt-1|no change|cells}} no change and one an
+      increase. Three studies tested how. Li and colleagues found that a COX-1 inhibitor, but not a COX-2 inhibitor, reproduced
+      the effect in primary cytotrophoblast under hypoxia [@25638730], Lin and colleagues traced it to the JNK/AP-1 pathway,
+      with c-Jun and c-Fos binding the *FLT1* promoter and aspirin reducing that binding [@31004367], and Zuo and colleagues
+      reported suppressed IKKα/β and NF-κB phosphorylation alongside less sFlt-1-driven apoptosis [@33493277].'
+  - p: 'The concentrations matter. Zhao and colleagues found no change in sFlt-1 release from BeWo cells at 10 to 50 µM, the
+      range reached by low-dose aspirin, and a 39% fall only at 1000 µM [@38247805]; Li and colleagues needed 3 mM [@25638730].
+      Where the lower concentrations did work, a stressor was present: 50 µM under hypoxia in Lin''s trophoblast and endothelial
+      cells [@31004367], 1 to 10 µM in hypoxic trophoblast organoids [@40665908]. In cell lines no sFlt-1 measure reaches the
+      three studies a pooled estimate needs: two studies give numbers for the transcript, one of them read from a figure, and
+      the released protein and the cellular protein were each measured by a single study.'
+  - p: 'In pregnant women the pooled serum estimate points the same way and is extremely imprecise ({{pool:sFlt-1 · pregnant
+      women · release / circulating level|ratio of means}}), with every study at high risk of bias for confounding: these
+      are women given aspirin for an indication, compared with women not given it. Serum PlGF behaves less consistently ({{pool:PlGF
+      · pregnant women · release / circulating level|ratio of means}}); excluding the studies at high risk of bias flattens
+      it to no effect ({tab:pooled}), which suggests the pooled increase is a feature of the comparison rather than of the
+      drug. Neither estimate says anything about sFlt-1 or PlGF in the placenta itself. A concentration in maternal serum
+      and an expression level in placental tissue or in a trophoblast line are different quantities, measured in different
+      studies; no included study measured both in the same women, so they are pooled separately here and nowhere added together.'
+  - figure:
+      id: f-plgf
+      type: forest
+      group: PlGF · pregnant women · release / circulating level|ratio of means
+      caption: Serum PlGF in pregnant women given aspirin versus controls. Ratio of means, random effects. PlGF mRNA in cell
+        lines is a separate analysis ({tab:pooled}) and is not in this plot.
+- title: Trophoblast invasion, migration and the cytoskeleton
+  id: invasion
+  content:
+  - p: 'This is the most consistent functional signal in the review, and it is entirely in vitro. Invasion increases in {{dir:trophoblast
+      invasion|increase|cells}} studies and decreases in none; migration increases in {{dir:trophoblast migration|increase|cells}}.
+      Pooled across cell lines, invasion is {{pool:invasion · cell line · function / phenotype|ratio of means}} and migration
+      {{pool:migration · cell line · function / phenotype|ratio of means}} ({fig:f-inv}). No study in pregnant women measured
+      trophoblast invasion or migration, so nothing in this review connects these effects to a woman. Both are functions,
+      not molecules: the molecular readouts that feed them — MMP-2 and MMP-9, ZEB1 and E-cadherin, fibronectin, the miR-200
+      family, primary cilia and the Akt and ERK axes — are counted separately in {tab:targets} and carry the function they
+      end in.'
+  - p: 'Every one of these comparisons sets aspirin against an impairing condition, not against an untreated control: hypoxia
+      [@31004367; @42241790], miR-20b-5p or miR-200 family overexpression [@37871665; @33865015], H2O2 [@42241790], LPS [@35279428],
+      fibronectin [@36558974; @38996930] or extracellular histones [@33423243]. Read strictly, the finding is that aspirin
+      restores motility that a stress has taken away, not that it drives invasion in a healthy placenta. The two studies that
+      tested aspirin alone found no effect on unstressed cells [@36558974; @22015869].'
+  - p: Four mechanisms are proposed, each by one or two studies. Suppression of sFlt-1 releasing MMP-2 and MMP-9 [@@31335509];
+      the miR-200 family and ZEB1, with aspirin lowering miR-141, miR-200a and miR-429 and restoring ZEB1 and the epithelial-mesenchymal
+      transition [@@33865015]; fibronectin, with aspirin suppressing its expression and reversing fibronectin-driven Akt and
+      MAPK signalling [@@36558974; @38996930]; and primary cilia, restored by aspirin through autophagy and ERK [@@37871665]
+      and through sonic hedgehog signalling [@@40339344]. These are not competing explanations so much as separate observations
+      that have not been tested against each other.
+  - figure:
+      id: f-inv
+      type: forest
+      group: invasion · cell line · function / phenotype|ratio of means
+      caption: Trophoblast invasion in cell lines, aspirin versus the stressed control. Ratio of means, random effects. Every
+        study contributes values read from a figure. Each plot title names the setting and the kind of measurement that was
+        pooled; no study in pregnant women measured invasion.
+- title: Oxidative balance and cell survival
+  id: oxidative
+  content:
+  - p: Aspirin lowers reactive oxygen species and lipid peroxidation and raises antioxidant capacity where these were measured,
+      though in few studies each. Guo and colleagues attributed it to NADPH oxidase, with aspirin lowering Nox4, p22phox and
+      p47phox in H2O2-stressed trophoblast and a Nox4 inhibitor adding to the effect [@37995441]; Wu and colleagues showed
+      NRF2 dependence directly, since shRNA knockdown of NRF2 abolished aspirin's effect on proliferation, invasion, apoptosis
+      and ROS [@42241790]. These two studies are the clearest mechanistic evidence in the oxidative part of the review.
+  - p: 'Apoptosis decreases in {{dir:apoptosis|decrease|cells}} studies and is unchanged in one, pooled at {{pool:apoptosis
+      · cell line · function / phenotype|ratio of means}} in cell lines. Guo and colleagues tested the pathway with CREB knockdown,
+      which abolished aspirin''s protection of the Bcl-2/Bax ratio and of the mitochondrial membrane potential [@35792905].
+      Proliferation and viability are the least consistent readouts in the review ({{pool:proliferation or viability · cell
+      line · function / phenotype|ratio of means}}): the studies that report increases used a stressor, those that report
+      decreases used concentrations in the millimolar range [@31004367; @40940337].'
+  - figure:
+      id: f-apop
+      type: forest
+      group: apoptosis · cell line · function / phenotype|ratio of means
+      caption: Apoptosis in trophoblast cell lines, aspirin versus the stressed control. A ratio below 1 means less apoptosis
+        with aspirin. No study in pregnant women measured apoptosis, so this estimate has no in-vivo counterpart here.
+- title: Prostanoids and inflammatory signalling
+  id: inflammation
+  content:
+  - p: 'The prostanoid results are the oldest and the most quantitative in the review. Circulating thromboxane falls in pregnant
+      women ({{pool:thromboxane or TXB2 · pregnant women · release / circulating level|ratio of means}}) at doses of 50 to
+      60 mg per day, while prostacyclin is largely unchanged: Viinikka and colleagues measured a 73-fold shift in the prostacyclin
+      to thromboxane ratio with maternal thromboxane suppressed by more than 90% and 6-keto-PGF1α untouched [@8217999], and
+      the same selectivity appears in perfused placental tissue [@@7503174] and in preeclamptic placental tissue [@@9101251].
+      This is the one place where the review''s cellular and clinical evidence agree on both direction and size, and it is
+      the only molecule for which that claim can be made.'
+  - p: Two findings complicate the simple picture of cyclooxygenase inhibition. Johnson and colleagues found that aspirin
+      *increases* PGHS-1 and PGHS-2 protein in cultured trophoblast while suppressing prostanoid output, a feedback response
+      that depends on transcription and translation [@@9240586]; and aspirin lowered 15-HETE, a lipoxygenase product, in both
+      normal and preeclamptic cytotrophoblast [@@9465803]. Aspirin-triggered lipoxins, which the wider literature treats as
+      central to aspirin's pro-resolving activity, were measured in only these studies here.
+  - p: 'For inflammatory signalling, NF-κB is the common node: salicylate reversed TNF-α-induced p65 phosphorylation and fractalkine
+      release in first-trimester explants [@@25769431], aspirin lowered IKKβ, IκBα and NF-κB phosphorylation and COX-2 in
+      LPS-stimulated JEG-3 cells [@@29718107], and salicylic acid lowered phosphorylated p65 in both a trophoblast line and
+      primary cytotrophoblast [@@40329906]. TNF-α itself falls in {{dir:TNF-α|decrease|cells}} of the cell and tissue studies
+      and rises in two. Kim and colleagues connect this to the endothelium: aspirin blocked TNF-α-induced NF-κB binding at
+      the *MIR155HG* promoter, lowering miR-155 and restoring eNOS, independently of cyclooxygenase [@@28087411].'
+- title: 'Concentration: what the cell studies tested and what women receive'
+  id: dose
+  content:
+  - p: '{fig:dose} places every result from a cell, primary-cell or tissue study at the concentration at which it was obtained.
+      The shaded band is the range of salicylate plasma concentrations reached by low-dose aspirin, roughly 10 to 100 µM.
+      Results split about evenly between the band and the decades above it, and the cell studies that tested clinically relevant
+      concentrations directly often found nothing: no change in sFlt-1 release at 10 to 50 µM [@38247805], no change in basal
+      cytokine or angiogenic factor production at 10 µg/mL [@22015869].'
+  - p: 'Where a low concentration did work, a stressor was almost always present: 1 to 10 µM in hypoxic trophoblast organoids
+      [@40665908], 10 µM salicylate in TNF-α-stimulated explants [@25769431], 5 µg/mL in decidual mesenchymal cells from preeclamptic
+      placentas [@30276549]. Whether the higher concentrations used elsewhere model a real exposure, or a different pharmacology
+      altogether, is the central unresolved question of this literature.'
+  - p: '{tab:dose-check} does the arithmetic study by study. Low-dose aspirin, 75 to 150 mg a day, gives steady-state plasma
+      salicylate concentrations of roughly 10 to 100 µM, so a cell study tests the human exposure only if its concentration
+      falls in that band. Of the {{dose:cells}} cell, primary-cell and tissue studies whose dose can be placed on that scale,
+      {{dose:cells|concentration|yes}} worked entirely inside it, {{dose:cells|concentration|partly}} covered a range that
+      reaches into it, {{dose:cells|concentration|no, above it}} worked only above it and {{dose:cells|concentration|no, below
+      it}} only below. The literature is therefore not uniformly supratherapeutic, as it is often said to be: about a third
+      of these studies did test a concentration a woman reaches. The clinical studies are checked on their own scale, the
+      daily dose itself: {{dose:women|clinical|no, below it}} of the {{dose:women|clinical}} studies with a stated daily dose
+      used 50 to 60 mg, below the 75 to 150 mg of modern practice, and they are the older prostanoid studies.'
+  - table:
+      id: dose-check
+      type: dose_check
+      caption: Is the dose each study used the dose a pregnant woman receives? The cell, primary-cell and tissue studies are
+        compared with the plasma salicylate concentration low-dose aspirin reaches (10 to 100 µM); the studies in pregnant
+        women with the prescribed daily dose (75 to 150 mg). A study that used several doses appears as the range it covered.
+      foot: Doses are converted with the plan's factors (1 µg/mL of aspirin is taken as 5.55 µM). Studies whose dose was reported
+        without a unit, as a range only, or per kilogram of body weight cannot be placed on either scale and are not listed.
+        "The dose women get?" is yes within the band, partly where the range reaches into it, and no above it. A dose that
+        converts to more than 100 mM is not a dose anyone gave (aspirin dissolves in water to about 17 mM), so it is read
+        as a unit misprinted in the paper and the study is not placed on the scale; its results still count everywhere else.
+  - figure:
+      id: dose
+      type: dose_plot
+      from: 0.1
+      to: 100000
+      caption: Every result from a cell, primary-cell or tissue study at the concentration tested, by response family and
+        direction of effect. Log scale. The band marks plasma salicylate concentrations reached by low-dose aspirin (about
+        10 to 100 µM). Results reported only as a dose range or without a unit are not shown. The doses the women in the clinical
+        studies took are a daily dose, not a concentration, and are in {tab:dose-check}.
+      setting: cells
+- title: Clinical outcomes
+  id: clinical
+  content:
+  - p: 'The clinical studies in this review were included because they measured a placental protein, pathway or development
+      outcome, so they are not a complete set of aspirin trials and these estimates are not a substitute for the existing
+      trial meta-analyses. Read as a check on direction, they are consistent with the mechanistic findings: fetal growth restriction
+      or small-for-gestational-age birth is less frequent with aspirin ({{pool:clinical outcome: fetal growth restriction
+      or SGA · pregnant women|risk ratio}}, {fig:f-sga}), and the point estimate for preeclampsia is in the same direction
+      but imprecise ({{pool:clinical outcome: preeclampsia · pregnant women|risk ratio}}, {fig:f-pe}).'
+  - p: The preeclampsia estimate mixes designs that should not be mixed. Two of its studies compared high-risk women taking
+      aspirin with untreated low-risk women, and both reported more preeclampsia with aspirin [@32731776; @40974599]; the
+      placebo-controlled trials point the other way [@37058400; @37809875]. This is confounding by indication, visible in
+      the forest plot and in the uteroplacental Doppler results, where the same two studies report higher resistance with
+      aspirin while the placebo-controlled trials report none ({{pool:uteroplacental Doppler · pregnant women|ratio of means}}).
+  - table:
+      id: pooled
+      type: pooled
+      caption: 'Every outcome group with at least three studies. A group is one outcome, in one setting, measured one way:
+        nothing is pooled across models or across kinds of measurement. Ratios are treated over control, so a value below
+        1 means lower with aspirin.'
+      foot: 'Sensitivity analyses: without values read from figures, and without studies rated high on the internal-validity
+        domains. Medians with quartiles or range were converted to means and standard deviations.'
+  - figure:
+      id: f-sga
+      type: forest
+      group: 'clinical outcome: fetal growth restriction or SGA · pregnant women|risk ratio'
+      caption: Fetal growth restriction or small for gestational age.
+  - figure:
+      id: f-pe
+      type: forest
+      group: 'clinical outcome: preeclampsia · pregnant women|risk ratio'
+      caption: Preeclampsia. The two studies above 1 compared high-risk women taking aspirin with untreated low-risk women.
+- title: How much of this can be relied on
+  id: certainty
+  content:
+  - p: '{fig:rob} summarises the quality judgements. Confounding and allocation are the dominant concern in the clinical studies,
+      and dose relevance in the cell studies: the concentration tested is often far above anything a pregnant woman reaches
+      ({tab:dose-check}), which affects how well a study answers this review''s question rather than whether its own result
+      is sound.'
+  - figure:
+      id: rob
+      type: rob_summary
+      caption: Quality judgements by domain across the included studies.
+  - list:
+    - '**In vivo and in vitro are never added together.** No count, figure or pooled estimate in this report mixes a result
+      from pregnant women with a result from cells or tissue, and none mixes a concentration in blood or culture medium with
+      the expression of the same molecule inside cells. The grouping dimensions are the model and what was measured, so every
+      estimate in {tab:pooled} is one quantity in one setting. Whether a circulating concentration tracks what the placenta
+      is doing is an assumption no included study tests, and this review does not make it.'
+    - '**Numbers read from plots.** Most cell-study results exist only as bar charts. They were read from the page image and
+      are marked as estimates throughout; the sensitivity column of {tab:pooled} shows what survives without them, and for
+      invasion and several other groups nothing does.'
+    - '**Unit of analysis.** Cell experiments report n = 3 almost universally, and it is often not stated whether that means
+      three independent experiments or three wells. Where it means wells, the pooled intervals here are too narrow.'
+    - '**One study per mechanism.** Each proposed pathway rests on one or two studies, usually from the same group, and several
+      are inferred from expression changes rather than tested with an inhibitor or a knockdown. The exceptions, where a knockdown
+      or inhibitor was used, are [@28087411; @35792905; @42241790; @31004367; @25638730; @35279428].'
+    - '**Heterogeneity.** I² exceeds 90% in most pooled cellular groups. The pooled values are a summary of a disparate literature,
+      not an estimate of a single underlying effect, and the prediction intervals in {tab:pooled} are the honest statement
+      of what a new study might find.'
+    - '**Publication and reporting.** No funnel plot was drawn; no group has the ten studies that would make one interpretable.
+      A literature in which 10 of 14 invasion studies report an increase and none a decrease should be read with that in mind.'
+- title: What would settle the open questions
+  id: future
+  content:
+  - list:
+    - Concentration-response work at clinically reachable concentrations, with the stressor as the variable, to separate "aspirin
+      restores a stressed cell" from "aspirin acts on a healthy one".
+    - Paired measurement of the same molecule in maternal blood and in the placenta of the same women, which would say whether
+      the serum concentrations that the clinical literature relies on reflect the tissue at all.
+    - 'Replication of the single-study mechanisms by an independent group: the miR-200/ZEB1 axis, the fibronectin-Akt axis,
+      cilia and sonic hedgehog, CREB/Bcl-2, NRF2.'
+    - Measurement of aspirin-triggered lipoxins in placental tissue, which this review found almost unstudied despite their
+      place in the wider account of aspirin's action.
+    - Reporting of numeric values, group sizes and the unit of n in cell studies, so that results can be pooled without being
+      read off a plot.
+    - Linking of a placental molecular readout to a clinical endpoint within one study, which no included study does.
+- title: Registration, data and contributions
+  id: admin
+  content:
+  - list:
+    - '**Registration and protocol.** [To be completed: PROSPERO number or a statement that the review was not registered.
+      The protocol as executed, including every criterion and data item, is in the verification report.]'
+    - '**Funding.** [To be completed.]'
+    - '**Competing interests.** [To be completed.]'
+    - '**Author contributions.** [To be completed. The role of the AI agent in screening, extraction, quality assessment and
+      drafting, and the role of each person, must be stated explicitly.]'
+    - '**Data availability.** Every extracted value, its source sentences, the quality judgements and the computed effect
+      sizes are in the verification report and in meta_rows.csv of this review''s run folder.'
+    - '**Reporting-bias and certainty assessments.** Not performed; see Methods.'
+concepts:
+  column: analyte_name
+  domains:
+  - key: angio
+    label: Angiogenic balance
+    color: '#eaf2fb'
+  - key: invasion
+    label: Invasion and motility signalling
+    color: '#eef7ee'
+  - key: oxidative
+    label: Oxidative balance
+    color: '#fdf1e6'
+  - key: survival
+    label: Cell survival signalling
+    color: '#f3eefa'
+  - key: inflammation
+    label: Inflammatory signalling
+    color: '#fdeef1'
+  - key: prostanoid
+    label: Prostanoids
+    color: '#fbf6e3'
+  - key: signalling
+    label: Signalling pathways
+    color: '#eef0f4'
+  - key: function
+    label: Cellular and vascular function
+    color: '#e9f3ec'
+  items:
+  - name: sFlt-1
+    domain: angio
+    pattern: sflt|s-flt|soluble fms|vegfr-?1|\bflt-?1\b
+    leads_to:
+    - tube formation
+    - trophoblast invasion
+  - name: PlGF
+    domain: angio
+    pattern: \bplgf\b|placental growth factor
+    leads_to:
+    - tube formation
+  - name: VEGF
+    domain: angio
+    pattern: \bvegf(?!r)
+    leads_to:
+    - tube formation
+  - name: sEng
+    domain: angio
+    pattern: endoglin|\bseng\b
+    leads_to:
+    - tube formation
+  - name: HIF-1α
+    domain: angio
+    pattern: hif-?1|hif-?2|\bhif\b
+    leads_to:
+    - tube formation
+  - name: tube formation
+    domain: function
+    pattern: tube|angiogen
+    short: tube formation
+  - name: trophoblast invasion
+    domain: function
+    pattern: invasi|invaded
+    short: invasion
+  - name: trophoblast migration
+    domain: function
+    pattern: migrat|wound
+    short: migration
+  - name: MMP-2/9
+    domain: invasion
+    pattern: \bmmp
+    leads_to:
+    - trophoblast invasion
+  - name: ZEB1/2
+    domain: invasion
+    pattern: \bzeb
+    leads_to:
+    - trophoblast invasion
+    - trophoblast migration
+  - name: E-cadherin
+    domain: invasion
+    pattern: e-?cadherin|cdh1
+    leads_to:
+    - trophoblast invasion
+    - trophoblast migration
+  - name: fibronectin
+    domain: invasion
+    pattern: fibronectin|\bfn\b
+    leads_to:
+    - trophoblast invasion
+    - trophoblast migration
+  - name: miR-200 family
+    domain: invasion
+    pattern: mir-?(141|200|429)
+    leads_to:
+    - trophoblast invasion
+    - trophoblast migration
+  - name: other miRNA
+    domain: invasion
+    pattern: \bmir-?(?!141|155|200|429|20b)\d|microrna
+    leads_to:
+    - trophoblast invasion
+    - trophoblast migration
+  - name: STOX1
+    domain: invasion
+    pattern: stox
+    leads_to:
+    - trophoblast migration
+    - apoptosis
+  - name: primary cilia
+    domain: invasion
+    pattern: cili
+    leads_to:
+    - trophoblast invasion
+    - trophoblast migration
+  - name: syncytialisation / hCG
+    domain: function
+    pattern: hcg|syncyti|fusion
+    short: syncytialisation
+  - name: ROS
+    domain: oxidative
+    pattern: \bros\b|reactive oxygen|superoxide
+    leads_to:
+    - apoptosis
+    - trophoblast invasion
+  - name: NOX / NADPH oxidase
+    domain: oxidative
+    pattern: \bnox\d?|nadph
+    leads_to:
+    - apoptosis
+  - name: MDA / lipid peroxidation
+    domain: oxidative
+    pattern: \bmda\b|malondialdehyde|lipid perox|8-oxo|isoprostane
+    leads_to:
+    - apoptosis
+  - name: SOD / CAT / GSH
+    domain: oxidative
+    pattern: \bsod\b|superoxide dismutase|catalase|\bcat\b|glutathione|\bgsh\b|antioxidant
+    leads_to:
+    - apoptosis
+  - name: NRF2 / HO-1
+    domain: oxidative
+    pattern: nrf2|ho-?1|heme oxygenase|nqo1|gclc|gclm
+    leads_to:
+    - apoptosis
+    - trophoblast invasion
+  - name: apoptosis
+    domain: function
+    pattern: apopto|annexin|tunel|dna fragment|cytokeratin 18
+    short: apoptosis
+  - name: proliferation / viability
+    domain: function
+    pattern: prolifer|viabil|cck|\bmtt\b|ki-?67|metabolic activ
+    short: proliferation
+  - name: Bcl-2 / Bax
+    domain: survival
+    pattern: bcl-?2|\bbax\b
+    leads_to:
+    - apoptosis
+  - name: caspase
+    domain: survival
+    pattern: caspase
+    leads_to:
+    - apoptosis
+  - name: NF-κB
+    domain: inflammation
+    pattern: nf-?[kκ]b|p65|ikk|i[kκ]b
+    leads_to:
+    - tube formation
+    - apoptosis
+  - name: TNF-α
+    domain: inflammation
+    pattern: tnf
+    leads_to:
+    - apoptosis
+  - name: IL-6
+    domain: inflammation
+    pattern: il-?6\b
+  - name: IL-8
+    domain: inflammation
+    pattern: il-?8\b
+  - name: IL-1β
+    domain: inflammation
+    pattern: il-?1
+  - name: MCP-1 / chemokine
+    domain: inflammation
+    pattern: mcp-?1|ccl|cxcl|gro-|fractalkine
+  - name: HMGB1 / NLRP3
+    domain: inflammation
+    pattern: hmgb|nlrp|pyropt|gsdmd
+  - name: thromboxane
+    domain: prostanoid
+    pattern: thrombox|txb|txa
+    leads_to:
+    - uterine artery Doppler
+  - name: prostacyclin
+    domain: prostanoid
+    pattern: prostacyclin|pgi-?2|6-keto
+    leads_to:
+    - uterine artery Doppler
+  - name: PGE2
+    domain: prostanoid
+    pattern: pge-?2|prostaglandin e
+  - name: COX-1/2 (PGHS)
+    domain: prostanoid
+    pattern: cox-?[12]|cyclooxygenase|pghs|ptgs
+    leads_to:
+    - uterine artery Doppler
+  - name: lipoxin / 15-HETE
+    domain: prostanoid
+    pattern: lipoxin|lxa|15-epi|15-hete
+  - name: JNK / AP-1
+    domain: signalling
+    pattern: jnk|c-?jun|c-?fos|\bap-?1\b
+    leads_to:
+    - tube formation
+  - name: AKT / PI3K / mTOR
+    domain: signalling
+    pattern: \bakt\b|pi3k|mtor|raptor
+    leads_to:
+    - trophoblast invasion
+    - trophoblast migration
+  - name: ERK / MAPK / p38
+    domain: signalling
+    pattern: \berk|mapk|p38
+    leads_to:
+    - trophoblast invasion
+    - trophoblast migration
+  - name: STAT3
+    domain: signalling
+    pattern: stat3
+  - name: eNOS / NO
+    domain: signalling
+    pattern: \benos\b|nitric oxide|nos3|nitrite
+    leads_to:
+    - uterine artery Doppler
+  - name: SHH / GLI
+    domain: signalling
+    pattern: \bshh\b|hedgehog|gli1|ptch
+    leads_to:
+    - trophoblast invasion
+  - name: AQP-1
+    domain: signalling
+    pattern: aqp
+  - name: CREB
+    domain: survival
+    pattern: \bcreb\b
+    leads_to:
+    - apoptosis
+  - name: miR-155
+    domain: signalling
+    pattern: mir-?155
+    leads_to:
+    - uterine artery Doppler
+  - name: miR-20b-5p
+    domain: invasion
+    pattern: mir-?20b
+    leads_to:
+    - trophoblast invasion
+  - name: autophagy (ATG, LC3)
+    domain: survival
+    pattern: \batg\d|lc3|beclin|autophag|p62
+    leads_to:
+    - trophoblast invasion
+  - name: VEGFR-2 / Flk-1
+    domain: angio
+    pattern: vegfr-?2|flk-?1|kdr
+    leads_to:
+    - tube formation
+  - name: uterine artery Doppler
+    domain: function
+    pattern: doppler|uterine artery|pulsatility|resistance index
+    short: uteroplacental Doppler
+  tier_column: model_tier
+dose:
+  value: aspirin_dose
+  unit: aspirin_dose_unit
+  unit_label: µM
+  factors:
+    uM: 1
+    umol/L: 1
+    nM: 0.001
+    nmol/L: 0.001
+    mM: 1000
+    mmol/L: 1000
+    M: 1000000
+    mol/L: 1000000
+    ug/mL: 5.55
+    mg/mL: 5550
+  band:
+  - 10
+  - 100
+  band_label: low-dose aspirin in plasma
+  clinical:
+    unit_label: mg/day
+    factors:
+      mg/day: 1
+      mg/d: 1
+      mg daily: 1
+      mg: 1
+      mg/night: 1
+      mg or more: 1
+    band:
+    - 75
+    - 150
+    band_label: low-dose aspirin as prescribed
+    max: 1500
+  max: 100000
+tiers:
+- cell line
+- primary cells
+- explant or tissue
+- pregnant women
+settings:
+- key: cells
+  label: Cells and tissue, aspirin added in vitro
+  short: cells
+  given: in vitro
+  tiers:
+  - cell line
+  - primary cells
+  - explant or tissue
+  - pregnant women
+- key: exvivo
+  label: Cells and tissue from women who took aspirin
+  short: tissue from treated women
+  given: in vivo
+  tiers:
+  - cell line
+  - primary cells
+  - explant or tissue
+- key: women
+  label: Pregnant women who took aspirin
+  short: women
+  given: in vivo
+  tiers:
+  - pregnant women
+group_labels:
+  outcome_family: Outcome
+  model_tier: Model
+  readout: What was measured
