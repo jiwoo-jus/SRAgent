@@ -107,11 +107,16 @@ def search_waits(cfg: dict, st) -> bool:
 
 
 def _waiting_for_search(ctx: Ctx) -> bool:
+    """The run stops before the search until a query is confirmed. The first time, it drafts what there is to choose
+    from: the agent's query and five alternatives with their PubMed counts (search.suggest_queries, two calls)."""
     if not search_waits(ctx.cfg, ctx.store):
         return False
+    if not review_state.strategy(ctx.store)["variants"]:
+        with ctx.at("search"):
+            search.suggest_queries(ctx, ctx.store.get("protocol")["data"])
     ctx.save()
-    ctx.log("[pipeline] the search waits for a confirmed query (pipeline.confirm_search): choose or write one on the "
-            "Search page (Search strategy), then run again.")
+    ctx.log("[pipeline] the search waits for a confirmed query (pipeline.confirm_search): choose one of the queries "
+            "on the Search page (Search strategy), or write one, confirm it, then run again.")
     return True
 
 

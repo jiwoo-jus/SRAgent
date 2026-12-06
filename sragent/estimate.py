@@ -144,15 +144,17 @@ def own_calls(ctx) -> dict:
 
 def remaining_calls(ctx, max_records: int | None, until: str = "report") -> dict:
     """Number of LLM calls per stage still needed to finish the pipeline up to `until`. A run that waits for a
-    confirmed search query (pipeline.confirm_search) stops before the search; a confirmed query is run as it is,
-    without a model call."""
+    confirmed search query (pipeline.confirm_search) drafts the queries to choose from the first time (two calls) and
+    stops before the search; a confirmed query is run as it is, without a model call."""
     from .pipeline import STAGES, search_waits
     st = ctx.store
     from .stagespec import run_until
     order = STAGES[: STAGES.index(run_until(until)) + 1]
-    if "search" in order and search_waits(ctx.cfg, st):
-        order = order[: order.index("search")]
     calls = defaultdict(int)
+    if "search" in order and search_waits(ctx.cfg, st):
+        if not state.strategy(st)["variants"]:
+            calls["search"] = 2                    # the agent's query, and five alternatives (search.suggest_queries)
+        order = order[: order.index("search")]
     if "protocol" in order and not st.get("protocol"):
         calls["plan"] = 1
     n_records = len(st.by_type("record"))

@@ -79,8 +79,9 @@ SETTINGS: tuple[Setting, ...] = (
       choices=("await", "include", "exclude"), fixed=True),
     S("pipeline.confirm_search", False, "bool", "people", "Confirm the search query first",
       "The search runs only with a query the review team confirmed on the Search page; off: the agent's query runs.",
-      "The Search page shows the agent's query and five alternatives with their PubMed counts; changes can be asked "
-      "in plain words, and any query can be counted.",
+      "The first run that reaches the search drafts the agent's query and five alternatives with their PubMed counts "
+      "and stops; on the Search page changes can be asked in plain words, any query can be counted, and one is "
+      "confirmed. The next run searches with it.",
       suggest={"human_in_the_loop": True}),
     S("pipeline.wait_for_pdfs", False, "bool", "people", "Wait for requested PDFs before the synthesis",
       "The first synthesis is written only once every requested full text is supplied or declared not obtainable.",
