@@ -1,4 +1,4 @@
-/* Needs you (04 §5): everything waiting for a person, grouped by stage. A stage's items link to that stage page,
+/* Needs you: everything waiting for a person, grouped by stage. A stage's items link to that stage page,
    where the decision is made (one place per decision); what belongs to no stage (the agent's answers to your
    feedback: proposals, questions, disagreements) is answered here. */
 function renderNeeds(fromPoll){

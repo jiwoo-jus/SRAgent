@@ -1,4 +1,4 @@
-"""Operations of stage 1: the protocol. protocol.yaml is an export of the stored protocol (decision 3 of 04 §9)."""
+"""Operations of stage 1: the protocol. protocol.yaml is an export of the stored protocol."""
 from __future__ import annotations
 
 from . import operation

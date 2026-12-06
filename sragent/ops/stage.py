@@ -1,4 +1,4 @@
-"""The stage toolbar (04 §5.1): the same operations, with the same meaning, on every stage that produces one output per
+"""The stage toolbar: the same operations, with the same meaning, on every stage that produces one output per
 study or statement.
 
   <stage>.clear       retire the agent's outputs of the stage, so the stage shows them as not done and what depends on

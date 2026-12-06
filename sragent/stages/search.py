@@ -127,7 +127,7 @@ def suggest_queries(ctx: Ctx, protocol: dict) -> dict:
 
 
 def plan_session(ctx: Ctx, protocol: dict, query: str, instruction: str) -> dict:
-    """A planning session (04 §7): the agent works out the change asked for by counting queries on PubMed and looking
+    """A planning session: the agent works out the change asked for by counting queries on PubMed and looking
     at the titles they find, then proposes one query; what it tried is kept in the strategy's conversation and shown
     as it goes in the job log. The proposal is a draft: the team still confirms the query."""
     from .. import tools

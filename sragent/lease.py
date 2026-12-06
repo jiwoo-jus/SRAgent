@@ -1,4 +1,4 @@
-"""One writer per run folder (docs/refactor/04-refactor-plan.md §4, phase 3).
+"""One writer per run folder.
 
 An advisory lock on <run_dir>/.lease (fcntl.flock), released when the holder exits:
 

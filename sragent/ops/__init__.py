@@ -1,4 +1,4 @@
-"""Operations: one function per thing a person or the agent can do (docs/refactor/04-refactor-plan.md §4, phase 3).
+"""Operations: one function per thing a person or the agent can do.
 
 Every way into a review (the web interface, Needs you, the command line, a job) calls these functions, so an
 action has one implementation and behaves the same wherever it is started. The decorator gives each operation the
@@ -133,7 +133,7 @@ def _load() -> None:
 
 
 def preview(ctx, name: str, args: dict | None = None) -> dict:
-    """What an operation would do, before it runs (04 §5.2): a person's or deterministic operation is applied to a copy
+    """What an operation would do, before it runs: a person's or deterministic operation is applied to a copy
     of the review in a scratch folder (nothing logged, no model call) and compared with the review as it is: the
     outputs it changes, what becomes out of date (and what a person's decision keeps), and the estimated cost of
     bringing it up to date. A model operation is not run: its reach is that of the output it recomputes."""

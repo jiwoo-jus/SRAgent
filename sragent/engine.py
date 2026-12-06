@@ -197,7 +197,7 @@ def _crit(protocol: dict, cid: str) -> dict:
     return next((c for c in protocol.get("criteria", []) if c["id"] == cid), {})
 
 
-# The engine's whole vocabulary (04 §1.4): what it does to an out-of-date node ...
+# The engine's whole vocabulary: what it does to an out-of-date node ...
 VERBS = ("rederive", "recompute", "revise", "retire", "reactivate", "render")
 # ... and what it reports when there is nothing to do: kept (a person decided, confirmed or edited it, or re-planning
 # is a person's call) and current (its inputs moved but nothing it rests on changed: marked current)

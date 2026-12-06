@@ -1,4 +1,4 @@
-"""Review state that lived in store.meta, kept as graph nodes (docs/refactor/04-refactor-plan.md §3, phase 2b).
+"""Review state kept as graph nodes.
 
 Each piece is a node with real edges, so the dependency graph explains when it no longer holds:
 

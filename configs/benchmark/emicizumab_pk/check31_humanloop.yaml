@@ -1,5 +1,5 @@
 # Benchmark run: emicizumab_pk · one low-cost model (low effort) everywhere · every record · HUMAN IN THE LOOP.
-# Checks 27, 28 and 31 of docs/refactor/06-update-plan.md (chunk G): structured replies on a real run, message
+# Structured replies on a real run, message
 # batches for both screening stages, and one end-to-end run with a criteria edit partway through, a stop at a
 # stage limit and a resume, an added PDF, and the stage audits. The person's steps are made by operations
 # (protocol.approve, protocol.edit_criteria, a PDF copied into fulltext/); the hard ceiling is $2.
@@ -17,7 +17,7 @@ budget:                  # USD limits of this run folder: the total, and each st
   stages:
     protocol: unlimited
     search: unlimited
-    screen: unlimited                  # check 31: was 0.005 (a stop at the stage limit), raised to resume
+    screen: unlimited
     eligibility: unlimited
     snowball: unlimited
     extract: unlimited

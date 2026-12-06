@@ -12,7 +12,7 @@ a reason -> the stage's verifier -> a person.
 
 Both calls are the stage's verifier (models.<stage>.verifier). What an audit has read is kept in an `audit:<stage>`
 node (record or extraction -> the version it read), so a record is audited again only when it changed. Off by
-default: switch it on after measuring it on a benchmark (docs/refactor/04-refactor-plan.md §8, phase 6).
+default: switch it on after measuring it on a benchmark.
 """
 from __future__ import annotations
 

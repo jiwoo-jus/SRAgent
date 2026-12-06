@@ -1,7 +1,5 @@
 # Benchmark run: emicizumab_pk · the recommended models · all records · AGENT ONLY · v3: the full evaluation.
-# The same settings as recommended_v2_agentonly.yaml after the third fix round (open flags in the report, softer
-# synthesis check, NCBI full-text fallback) with the full-text screener reading the whole paper
-# (fulltext_screen_chars 60000, not 12000) and every evaluation suite at the development sizes
+# The full-text screener reads the whole paper (fulltext_screen_chars 60000); every evaluation suite at the development sizes
 # (claim1 3 sets x 1 repeat, claim2 2 cases per type). The row for docs/RESULTS.md comes from this run.
 # The user-supplied PDFs are copied into runs/benchmark/emicizumab_pk/recommended_v3_agentonly/fulltext/.
 #   sragent run  --config configs/benchmark/emicizumab_pk/recommended_v3_agentonly.yaml

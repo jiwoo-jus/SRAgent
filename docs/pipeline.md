@@ -381,7 +381,18 @@ obtainable. An existing synthesis is never held back.
   plan: key messages, sections, figures (evidence map, effect direction plot, pathway, dose plot, forest plots,
   risk-of-bias summary) and tables. Every number in it is a computed token (`{{pool:...}}`, `{{n:...}}`,
   `{{dir:...}}`, `{{dose:...}}`), so it follows the data. `reportplan.check` refuses citations of studies not
-  included and pooled groups that do not exist or are ambiguous.
+  included and pooled groups that do not exist or are ambiguous. The same data and plan render to the same bytes.
+
+**What the reports state even when the answer is "not done":**
+
+- The flow diagram adds up: what the query returned, the records that are not articles, duplicates, and each
+  exclusion step.
+- A synthesis whose check has not run says so; a sensitivity analysis that does not apply says so.
+- A prediction interval is shown only from five studies on.
+- Terms a reference vocabulary does not list are reported apart from the open flags.
+- The methods describe the analysis that ran and name what was not done (reporting bias, GRADE, a second screener).
+- `search.bibliography` completes journal, volume, issue and pages from PubMed for the reference list. It makes
+  nothing out of date, because records are read for their content only.
 
 ---
 

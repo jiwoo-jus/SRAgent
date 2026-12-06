@@ -1,4 +1,4 @@
-"""One page per stage (04 §5.1): the same template for all ten, built from the graph (no model calls).
+"""One page per stage: the same template for all ten, built from the graph (no model calls).
 
 stage_page(ctx, key) ->
   header     key, label, order, status (not started | done | out of date | needs you), counts, models, spent

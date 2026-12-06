@@ -112,8 +112,6 @@ function route(){
     if (!confirm("Discard your unsaved changes to " + CF.path + "?")) { history.pushState(null, "", "#/configs/edit/" + encodeURIComponent(CF.path)); return; }
     CF.dirty = false;
   }
-  const moved = {todo: "#/needs", pdfs: "#/stage/retrieve", run: "#/settings"}[t0];
-  if (moved) { history.replaceState(null, "", moved); return route(); }
   const t = VIEWS.includes(t0) ? t0 : NOCFG ? "configs" : "steps";
   if (t === "configs") {
     CF.sub = ["edit","new-topic","new-run"].includes(rid) ? rid : "list"; CF.arg = decodeURIComponent(arg || "");

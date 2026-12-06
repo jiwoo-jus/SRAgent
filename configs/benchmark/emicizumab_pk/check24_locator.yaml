@@ -1,5 +1,5 @@
 # Benchmark run: emicizumab_pk · one low-cost model (low effort) everywhere · every record · HUMAN IN THE LOOP.
-# Check 24 (docs/refactor/06-update-plan.md): a copy of check31_humanloop re-extracted with the evidence locator on.
+# A copy of check31_humanloop re-extracted with the evidence locator on (pipeline.evidence_locator).
 include:
   - topic.yaml
 llm_defaults:                # request settings every model uses
@@ -14,7 +14,7 @@ budget:                  # USD limits of this run folder: the total, and each st
   stages:
     protocol: unlimited
     search: unlimited
-    screen: unlimited                  # check 31: was 0.005 (a stop at the stage limit), raised to resume
+    screen: unlimited
     eligibility: unlimited
     snowball: unlimited
     extract: unlimited

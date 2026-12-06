@@ -1,4 +1,4 @@
-/* One page per stage (docs/refactor/04-refactor-plan.md §5.1): the same template for all ten, from GET /api/stage.
+/* One page per stage: the same template for all ten, from GET /api/stage.
    Header (status, models, spent) · the six-button toolbar · decisions waiting for you · inputs and dependents ·
    the items table (every output of the stage, with what a person can do to it) · this stage's jobs.
    Every change goes through runOp() (ops.js): previewed first when it reaches other outputs. */

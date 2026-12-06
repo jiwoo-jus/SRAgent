@@ -98,9 +98,8 @@ SETTINGS: tuple[Setting, ...] = (
     S("pipeline.verify_screening_blind", True, "bool", "checks", "Blind second reading",
       "The screening verifier reads the record and the criteria without the screener's answer, and the two readings "
       "are compared afterwards; off: it is shown that answer.",
-      "Shown the first answer, the verifier tends to agree with it: on the benchmark (docs/refactor/06-update-plan.md, "
-      "check 29) the anchored reading agreed with every answer, the blind one caught a missed study and two of three "
-      "full-text errors."),
+      "Shown the first answer, the verifier tends to agree with it: on the benchmark the anchored reading agreed with "
+      "every answer, the blind one caught a missed study and two of three full-text errors."),
     S("pipeline.verify_rob", "off", "choice", "checks", "Second reading of risk of bias",
       "Risk-of-bias drafts with a reason for a second look: off = they go to a person; flagged = the verifier "
       "settles them first and a person sees only what it cannot settle.",
@@ -127,7 +126,7 @@ SETTINGS: tuple[Setting, ...] = (
       "The extractor may look up sentences anywhere in the paper (find_sentences, read_section) before it answers, so "
       "a value is cited where the model found it.",
       "Each look-up is one more call. Only the anthropic provider calls tools; other providers extract as before. "
-      "Off until a benchmark shows it helps (docs/refactor/06-update-plan.md, item 24).", advanced=True),
+      "Off: on the benchmark it did not raise the share of values supported by their sentences.", advanced=True),
     S("pipeline.validate_terms", True, "bool", "checks", "Check drug and disease terms",
       "Drug and disease terms are looked up in RxNorm, PubChem, ChEMBL and MONDO; the result is a marker beside the "
       "value."),
@@ -218,8 +217,8 @@ SETTINGS: tuple[Setting, ...] = (
     S("feedback.agent", False, "bool", "feedback", "Feedback agent that reads sources",
       "Checking your feedback, the agent may read any study's paper (find_sentences, read_section), any output and "
       "what depends on it before it answers; what it read is kept with the proposal.",
-      "Each read is one more call. Only the anthropic provider calls tools. Off until a benchmark shows it helps "
-      "(item 25).", advanced=True),
+      "Each read is one more call. Only the anthropic provider calls tools. Off: on the benchmark it changed no "
+      "outcome of the feedback cases.", advanced=True),
     S("feedback.post_check", True, "bool", "feedback", "Check revised outputs",
       "Every revised output is checked again, with a repair round."),
     S("feedback.max_repair_rounds", 1, "int", "feedback", "Repair rounds",

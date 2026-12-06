@@ -12,9 +12,8 @@ They are written from the config when a run starts (`sync_settings`) and change 
 value changes, so an accepted settings change (config_lock) makes exactly the outputs that used the old
 value stale, and nothing else.
 
-TYPES says, for each node type, what it depends on and how it is brought up to date. Step 1 of the
-refactor (this module) makes the graph explicit and queryable; the engine that plans and executes the
-updates is step 2. Until then `stale()` is a report, used by `sragent status` and the web interface.
+TYPES says, for each node type, what it depends on and how it is brought up to date; the update engine (engine.py)
+acts on what `stale()` reports.
 """
 from __future__ import annotations
 

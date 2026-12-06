@@ -1,5 +1,5 @@
 # Benchmark run: emicizumab_pk · one low-cost model (low effort) everywhere · every record · HUMAN IN THE LOOP.
-# Check 25 (docs/refactor/06-update-plan.md): Claim 2 without the feedback agent (a copy of check31_humanloop);
+# Claim 2 without the feedback agent (a copy of check31_humanloop);
 # check25_agent.yaml is the same with feedback.agent: true, on this run folder.
 include:
   - topic.yaml
@@ -15,7 +15,7 @@ budget:                  # USD limits of this run folder: the total, and each st
   stages:
     protocol: unlimited
     search: unlimited
-    screen: unlimited                  # check 31: was 0.005 (a stop at the stage limit), raised to resume
+    screen: unlimited
     eligibility: unlimited
     snowball: unlimited
     extract: unlimited

@@ -1,5 +1,5 @@
 # Benchmark run: emicizumab_pk · one low-cost model (low effort) everywhere · every record · HUMAN IN THE LOOP.
-# Check 25: Claim 2 with the feedback agent (it reads the papers and outputs before it judges a comment).
+# Claim 2 with the feedback agent (it reads the papers and outputs before it judges a comment).
 run_dir: runs/benchmark/emicizumab_pk/check25_plain
 include:
   - topic.yaml
@@ -15,7 +15,7 @@ budget:                  # USD limits of this run folder: the total, and each st
   stages:
     protocol: unlimited
     search: unlimited
-    screen: unlimited                  # check 31: was 0.005 (a stop at the stage limit), raised to resume
+    screen: unlimited
     eligibility: unlimited
     snowball: unlimited
     extract: unlimited

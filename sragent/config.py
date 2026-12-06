@@ -29,7 +29,7 @@ from . import settings, stagespec   # the one list of settings, the one list of 
 # Every setting (its default, allowed values and meaning) is one entry of settings.SETTINGS; written here are only the
 # structured sections. `budget` (required; budget_limits): `total_usd`, one hard ceiling, and a limit for every stage
 # that calls a model (MODEL_STAGES), a number or `unlimited`; a call runs only when both have room. `models`: the
-# model of each stage and role (04 §6), models.<stage>.<role>, else models.default.<role>. Roles: writer (produces the
+# model of each stage and role: models.<stage>.<role>, else models.default.<role>. Roles: writer (produces the
 # stage's output) and verifier (the second reading; unset = models.default.writer). A cell is a model name or {model,
 # reasoning_effort, provider, pricing, base_url, extra_body, and any llm_defaults key}; provider and price come from
 # the model catalog when not written. Stages: protocol search screen eligibility snowball extract rob synthesis, and
@@ -99,9 +99,6 @@ def load_config(path: str | os.PathLike | None, overrides: dict | None = None) -
     if p["human_mode"] == "agent_only" and p["fulltext_unclear"] == "await":
         raise ValueError("pipeline.fulltext_unclear: await leaves records for a person to decide; "
                          "with human_mode: agent_only set it to include or exclude")
-    if "budget_usd" in cfg:
-        raise ValueError("budget_usd was replaced by budget: a total and a limit per stage, e.g. "
-                         "budget: {total_usd: 30, stages: {protocol: unlimited, screen: 5, ...}} (configs/README.md)")
     unknown = set(cfg) - set(DEFAULTS) - {"topic", "_config_dir", "_catalog", "job_model"}
     if unknown:
         raise ValueError(f"unknown settings: {', '.join(sorted(unknown))} (configs/README.md lists the run file's sections)")

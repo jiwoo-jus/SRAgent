@@ -1,8 +1,5 @@
-"""Notes a person should see that follow from the graph, computed when asked (phase 2d, 04 §3).
-
-Four kinds of notice used to be flags that code opened and resolved by hand at a dozen places (and that could drift
-from the state they described). They are now read off the graph each time, so they hold exactly while the state
-they describe holds, and nobody has to close them:
+"""Notes a person should see that follow from the graph, computed when asked. They are read off the graph each time,
+so they hold exactly while the state they describe holds, and nobody has to close them:
 
   screening          a full-text decision is undecided (awaiting) and no person has decided
   screening_unclear  a record was included by pipeline.fulltext_unclear: include although criteria stayed unclear

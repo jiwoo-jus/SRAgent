@@ -1,9 +1,5 @@
-"""Phase 0 of the refactor (docs/refactor/04-refactor-plan.md §8): every operation, pinned before it moves.
-
-The refactor gives each thing a person or the agent can do one operation (04 §4). Today many of them are reached
-through several entry points (a To-do answer, a bulk save, a study-page edit, a CLI command) that do not do quite the
-same thing. This module freezes what each entry point does now, one scenario per entry point, filed under the
-operation it will become. A scenario records:
+"""Every operation, with what it does (sragent/ops): one scenario per way into it (a Needs-you answer, a bulk save, a
+study-page edit, a command, the pipeline), filed under the operation it runs. A scenario records:
 
   result        what the call returned (ok / message / job it asks for)
   effects       what it did besides the review content: lines in human_decisions.jsonl, provenance actions, flags
@@ -11,15 +7,9 @@ operation it will become. A scenario records:
                 and what the update engine now considers out of date (node, action)
   review        the semantic view of the review afterwards (tests/test_golden.py:view)
 
-When a phase moves an entry point onto its operation, the snapshot shows exactly which effects change; a change
-that removes a known inconsistency (03-inconsistencies.md, ids in KNOWN) is expected and reviewed, anything else is
-a regression. Snapshots are in tests/golden/ops/; after an intended change:
+Snapshots are in tests/golden/ops/; after an intended change of behaviour:
 
     SRAGENT_UPDATE_GOLDEN=1 pytest -q tests/test_operations.py      and review the diff of tests/golden/ops/
-
-OPS lists every operation of 04 §4 with how it is covered today: scenarios here, an existing golden scenario
-("golden:<name>"), an existing offline test ("offline:<test>"), or why it cannot be yet ("new: ..." for an operation
-that does not exist today, "gap: ..." for one that needs a service the offline tests do not have).
 """
 from __future__ import annotations
 
@@ -46,7 +36,7 @@ def _lines(p: Path) -> list[dict]:
     return [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
 
 
-# review state that lived in meta until phase 2b (sragent/state.py)
+# review state kept as nodes (sragent/state.py)
 STATE_TYPES = ("approval", "strategy", "cohort", "synthesis_scope", "snowball", "pdf_request", "rules_run")
 
 
@@ -201,7 +191,7 @@ def _search(op, **kw):
                 return {"ok": True, **search.confirm_query(c, kw["query"], note="chosen")}
             if op == "count":
                 return {"ok": True, **search.count(c, kw["query"])}
-            if op == "clear":   # inline in App.search_strategy today
+            if op == "clear":
                 search.strategy_meta(c.store)["confirmed"] = None
                 return {"ok": True}
     return f
@@ -289,7 +279,7 @@ SCENARIOS = {
     "eligibility.decide@bulk": ("eligibility.decide", "awaiting", _bulk("eligibility", items=[{"rid": "G03", "option": "include", "text": "PK in table 2"}])),
     "eligibility.decide@study_page": ("eligibility.decide", "awaiting", _edit(kind="screen", rid="G03", decision="include", note="PK in table 2")),
     "eligibility.decide@study_page_awaiting": ("eligibility.decide", "reviewed", _edit(kind="screen", rid="G01", decision="awaiting", note="not sure")),
-    "eligibility.overturn@study_page": ("eligibility.overturn", "reviewed", _edit(kind="screen", rid="G02", decision="exclude", criterion="I2", note="paediatric only")),
+    "eligibility.decide@study_page_overturn": ("eligibility.decide", "reviewed", _edit(kind="screen", rid="G02", decision="exclude", criterion="I2", note="paediatric only")),
     "eligibility.recompute@rerun": ("eligibility.recompute", "reviewed", _rerun("G01", "screen")),
     "eligibility.verify@cli": ("eligibility.verify", "awaiting", _proto_fn("sragent.stages.screening.verify_existing", mode="pending")),
     # extraction
@@ -309,22 +299,22 @@ SCENARIOS = {
     "rob.redraft_all@cli": ("rob.redraft_all", "reviewed", _fn("sragent.stages.rob.reassess_all")),
     # synthesis
     "synthesis.edit_statement@study_page": ("synthesis.edit_statement", "reviewed", "syn_edit"),
-    "synthesis.resolve_flag@todo_ok": ("synthesis.resolve_flag", "reviewed",
+    "flag.answer@todo_ok": ("flag.answer", "reviewed",
                                        _flag_then("syn:S1", "Check this wording.", "check", lambda fid: _todo(f"flag:syn:S1:{fid}", "ok", "fine"))),
-    "synthesis.resolve_flag@todo_fix": ("synthesis.resolve_flag", "reviewed",
+    "flag.answer@todo_fix": ("flag.answer", "reviewed",
                                         _flag_then("syn:S1", "Check this wording.", "check", lambda fid: _todo(f"flag:syn:S1:{fid}", "fix", "say adults"))),
     "synthesis.revise@feedback": ("synthesis.revise", "reviewed", _feedback("Say that the data are from adults only.", "syn:S1")),
     # report
     "report.render@write_reports": ("report.render", "reviewed", _fn("sragent.stages.report.write_reports")),
     # cross-stage
     "comment@save": ("comment", "reviewed", "comment"),
-    "comment@resolve": ("comment", "reviewed", "comment_resolve"),
+    "comment.resolve@page": ("comment.resolve", "reviewed", "comment_resolve"),
     "proposal.accept@todo": ("proposal.accept", "reviewed", "proposal_accept_todo"),
     "proposal.reject@todo": ("proposal.reject", "reviewed", "proposal_reject_todo"),
-    "propagate_edit@todo_ok": ("propagate_edit", "reviewed", "edited_ok"),
-    "propagate_edit@todo_update": ("propagate_edit", "reviewed", "edited_update"),
-    "feedback@todo_clarify": ("feedback", "reviewed", "clarify"),
-    "feedback@todo_insist": ("feedback", "reviewed",
+    "edit.dependents_fine@todo": ("edit.dependents_fine", "reviewed", "edited_ok"),
+    "edit.update_dependents@todo": ("edit.update_dependents", "reviewed", "edited_update"),
+    "feedback.clarify@todo": ("feedback.clarify", "reviewed", "clarify"),
+    "feedback.disagreement@todo_insist": ("feedback.disagreement", "reviewed",
                              _flag_then("ext:G01", "Feedback: sample size is 999 -> agent: the source says 12", "feedback",
                                         lambda fid: _todo(f"disagree:ext:G01:{fid}", "insist", "it is 999"))),
     "update_all@todo_sync": ("update_all", "reviewed", _todo("sync", "sync")),
@@ -399,66 +389,18 @@ def test_operation(name, tmp_path, monkeypatch, offline_services):
     run(name, ctx, tmp_path, fn)
 
 
-# ---------------------------------------------------------------- every operation of 04 §4 is accounted for
-OPS = {
-    # protocol
-    "protocol.approve": "ops", "protocol.edit_criteria": "ops", "protocol.import_file": "ops",
-    "protocol.draft": "ops", "protocol.revise": "ops",
-    "protocol.export_file": "op: no scenario (writes protocol.yaml)",
-    # search
-    "search.confirm_strategy": "ops", "search.clear_strategy": "ops",
-    "search.draft_strategy": "ops:search.suggest_variants@page (the agent's own query V0 is drafted there)",
-    "search.suggest_variants": "ops", "search.refine": "ops", "search.count": "ops", "search.run": "ops",
-    # screen
-    "screen.restore_rule_exclusion": "ops", "screen.run": "golden:pipeline", "screen.recompute": "ops",
-    "screen.verify": "ops", "screen.rederive": "ops", "screen.apply_rules": "ops",
-    "screen.clear": "offline:test_clear_keeps_what_people_decided_and_the_next_run_redoes_the_rest",
-    # retrieve
-    "retrieve.declare_unobtainable": "ops", "retrieve.decide_without": "ops", "retrieve.request": "ops",
-    "retrieve.fetch": "ops", "retrieve.clear": "gap: not offered: full texts are files (ops/stage.py NOT_CLEARABLE)",
-    # eligibility
-    "eligibility.decide": "ops", "eligibility.overturn": "ops", "eligibility.run": "golden:pipeline",
-    "eligibility.recompute": "ops", "eligibility.verify": "ops",
-    "eligibility.rederive": "ops:screen.rederive@rescreen_rule_only (one function for both stages today)",
-    "eligibility.clear": "offline:test_clear_keeps_what_people_decided_and_the_next_run_redoes_the_rest",
-    # snowball
-    "snowball.run": "gap: needs PubMed citation links; a local citation source comes with phase 3",
-    "snowball.clear": "gap: not offered: clear screening instead (ops/stage.py NOT_CLEARABLE)",
-    # extraction
-    "extract.edit_values": "ops", "extract.run": "golden:pipeline", "extract.recompute": "golden:rerun_extraction",
-    "extract.revalidate_terms": "ops", "extract.clear": "offline:test_clear_keeps_what_people_decided_and_the_next_run_redoes_the_rest",
-    # risk of bias
-    "rob.confirm": "ops", "rob.edit_domains": "ops", "rob.run": "golden:pipeline", "rob.recompute": "ops",
-    "rob.verify": "ops", "rob.redraft_all": "ops", "rob.clear": "offline:test_clear_keeps_what_people_decided_and_the_next_run_redoes_the_rest",
-    # synthesis
-    "synthesis.edit_statement": "ops", "synthesis.resolve_flag": "ops", "synthesis.write": "golden:pipeline",
-    "synthesis.update": "golden:person_excludes_then_sync", "synthesis.revise": "ops",
-    "synthesis.clear": "offline:test_clear_keeps_what_people_decided_and_the_next_run_redoes_the_rest",
-    # report
-    "report.render": "ops", "report.export": "new: phase 4 (today the report files are rewritten in place)",
-    # cross-stage
-    "comment": "ops", "proposal.accept": "ops", "proposal.reject": "ops", "propagate_edit": "ops",
-    "settings.change": "offline:test_data_items_changed_in_the_interface_at_any_stage",
-    "models.set": "gap: writes the run file in configs/ (App.set_stage_models); moves into the store in phase 5",
-    "feedback": "ops", "update_all": "ops", "preview": "ops", "snooze": "ops",
-    "stop": "gap: a job subprocess (App.stop); characterized when jobs move to operations in phase 3",
-    "cancel": "gap: a queued job (App.cancel); characterized when jobs move to operations in phase 3",
-}
-
-# known inconsistencies these snapshots freeze on purpose (03-inconsistencies.md): fixing one changes its snapshot
-KNOWN = {
-    "eligibility.decide@todo_include vs @study_page": "I01: different flags closed, report files, log ids",
-    "eligibility.decide@bulk": "I02: 'N saved' counts refused items",
-    "protocol.* (five entry points)": "I08: revision history, actor, provenance name and decision log differ",
-    "rob.confirm / rob.edit_domains": "I05: three write paths; the To-do 'Change' path logs twice",
-    "rob.recompute@rerun / @todo_fix / redraft_all": "I06: three triggers, three mechanisms, three model sources",
-    "decisions_log of every human entry point": "I19: the logged content depends on the entry point",
-}
+def test_every_scenario_runs_a_registered_operation_and_every_operation_says_what_it_does():
+    from sragent import ops
+    ops._load()
+    unknown = sorted({op for op, _, _ in SCENARIOS.values()} - set(ops.REGISTRY))
+    assert not unknown, f"scenarios filed under operations that are not registered: {unknown}"
+    for o in ops.listing():
+        assert o["summary"], f"{o['name']} has no description"
 
 
 def test_the_package_writes_through_write_or_annotate():
     """store.write (a computation from inputs) or store.annotate (a decision, an edit, a note): never the bare upsert,
-    which would mark a person's decision current with inputs they never saw (03 I61)."""
+    which would mark a person's decision current with inputs they never saw."""
     import re
     root = Path(__file__).resolve().parents[1] / "sragent"
     calls = [f"{p.relative_to(root)}:{i}" for p in root.rglob("*.py") if p.name != "store.py"
@@ -499,8 +441,6 @@ def test_review_state_is_in_nodes_not_meta():
     root = Path(__file__).resolve().parents[1] / "sragent"
     used = {}
     for p in root.rglob("*.py"):
-        if p.name == "state.py":                       # the migration from meta
-            continue
         for k in re.findall(r"meta(?:\.get|\.setdefault|\.pop)?[\(\[]\s*[\"'](\w+)[\"']", p.read_text()):
             used.setdefault(k, []).append(p.name)
     assert set(used) <= META_ALLOWED, {k: v for k, v in used.items() if k not in META_ALLOWED}
@@ -528,33 +468,6 @@ def test_derived_notes_are_never_stored_as_flags():
     hits = [f"{p.relative_to(root)}:{i}" for p in root.rglob("*.py") for i, line in enumerate(p.read_text().splitlines(), 1)
             if re.search(r"source=[\"'](%s)[\"']" % "|".join(SOURCES), line)]
     assert not hits, hits
-
-
-# names of 04 §4 that the registry spells differently, and registered operations that 04 §4 did not list
-REGISTERED_AS = {"propagate_edit": "edit.update_dependents", "eligibility.overturn": "eligibility.decide",
-                 "eligibility.rederive": "screen.rederive",
-                 "synthesis.update": "update_all", "synthesis.resolve_flag": "flag.answer", "search.draft_strategy": "search.suggest_variants"}
-NOT_IN_04 = {"edit.dependents_fine", "eligibility.decide_many", "feedback.clarify", "feedback.disagreement", "comment.resolve", "flag.answer",
-             "screen.run", "retrieve.run", "eligibility.run", "extract.run", "rob.run", "search.run", "synthesis.write",
-             "protocol.draft", "report.render", "eligibility.decide", "update_all",
-             "screen.rerun_all", "eligibility.rerun_all", "extract.rerun_all", "rob.rerun_all", "synthesis.rerun_all",
-             "extract.export_rows", "extract.studies", "extract.read_figures", "synthesis.meta_analysis",
-             "synthesis.refresh_pooled", "synthesis.verify", "screen.audit", "extract.audit", "search.plan_session", "report.manuscript", "report.inventory", "search.bibliography"}
-
-
-def test_the_operations_are_the_registry():
-    """Every operation of 04 §4 that exists today is registered (sragent/ops), and every registered operation is
-    in 04 §4 or listed here as an addition."""
-    from sragent import ops
-    ops._load()
-    existing = {k for k, how in OPS.items() if not how.startswith(("new", "gap"))} - {"settings.change"}
-    missing = {k for k in existing if REGISTERED_AS.get(k, k) not in ops.REGISTRY}
-    assert not missing, f"in 04 §4 and covered, but not registered: {sorted(missing)}"
-    known = {REGISTERED_AS.get(k, k) for k in OPS} | NOT_IN_04
-    extra = set(ops.REGISTRY) - known
-    assert not extra, f"registered but in neither 04 §4 nor NOT_IN_04: {sorted(extra)}"
-    for o in ops.listing():
-        assert o["summary"], f"{o['name']} has no description"
 
 
 def test_api_op_applies_or_queues_and_the_cli_runs_operations(tmp_path, monkeypatch, capsys):
@@ -664,22 +577,6 @@ def test_clear_keeps_what_people_decided_and_the_next_run_redoes_the_rest(tmp_pa
     assert s["ok"] and s["count"] == 3                                           # no statement was edited by a person
 
 
-REMOVED_ENDPOINTS = ("/api/answer", "/api/bulk", "/api/edit", "/api/protocol", "/api/search_strategy", "/api/rerun",
-                     "/api/propagate", "/api/comment", "/api/comment_resolve")
-
-
-def test_every_change_from_the_page_is_an_operation():
-    """The page changes a review only through /api/op (with /api/preview first); the older request shapes are gone
-    from the page scripts and from the server (04 §5.3)."""
-    root = Path(__file__).resolve().parents[1] / "sragent" / "ui"
-    page = "".join(p.read_text() for p in (root / "static").rglob("*.js")) + (root / "static" / "index.html").read_text()
-    server = (root / "server.py").read_text()
-    for ep in REMOVED_ENDPOINTS:
-        assert f'"{ep}"' not in page, f"the page still calls {ep}"
-        assert f'path == "{ep}"' not in server and f'"{ep}",' not in server, f"the server still serves {ep}"
-    assert '"/api/op"' in page and '"/api/preview"' in page
-
-
 def test_a_todo_answer_names_its_operation():
     """/api/resolve: every To-do answer stands for one operation (model ones run as jobs)."""
     from sragent import todos
@@ -693,27 +590,7 @@ def test_a_todo_answer_names_its_operation():
         assert todos.to_operation({"todo_id": tid, "option": opt})[0] == name, (tid, opt)
 
 
-def test_every_operation_is_accounted_for():
-    import test_golden
-    import test_offline
-    by_op = {}
-    for name, (op, _, _) in SCENARIOS.items():
-        by_op.setdefault(op, []).append(name)
-    assert set(by_op) <= set(OPS), f"scenarios for operations not in 04 §4: {sorted(set(by_op) - set(OPS))}"
-    for op, how in OPS.items():
-        kind = how.split(":", 1)[0]
-        assert kind in ("ops", "op", "golden", "offline", "new", "gap"), (op, how)
-        if how == "ops":
-            assert by_op.get(op), f"{op}: marked 'ops' but no scenario"
-        elif kind == "ops":
-            assert how.split(":", 1)[1].split()[0] in SCENARIOS, (op, how)
-        elif kind == "golden":
-            assert hasattr(test_golden, f"test_golden_{how.split(':', 1)[1]}"), (op, how)
-        elif kind == "offline":
-            assert hasattr(test_offline, how.split(":", 1)[1]) or how.split(":", 1)[1] in globals(), (op, how)
-
-
-# ---------------------------------------------------------------- the four gaps after phase 4
+# ---------------------------------------------------------------- decisions, previews and the causes of a change
 def test_a_decision_settles_the_open_questions_about_the_study(tmp_path):
     """The agent's disagreement with your feedback, or an eligibility doubt, on a study is closed when you settle
     where the study stands: you decide include/exclude, or declare its full text unobtainable ('awaiting' does not)."""
@@ -733,7 +610,8 @@ def test_a_decision_settles_the_open_questions_about_the_study(tmp_path):
 
 
 def test_update_feedback_and_new_files_are_previewed(tmp_path):
-    """'Update now', a comment sent to the agent and 'process the new files' show what they reach before they run."""
+    """'Update now' and a comment sent to the agent show what they reach before they run; a file added for a study
+    excluded at title/abstract is listed as ignored."""
     from sragent import ops
     from sragent.stages import fulltext
     ctx = reviewed(tmp_path)
@@ -795,7 +673,7 @@ def test_the_preview_lists_the_stages_a_change_reaches(tmp_path):
 
 
 def test_the_preview_says_in_two_sentences_what_it_does_and_leaves(tmp_path):
-    """The plan narrator (04 §7): the preview of an operation says, by rule from the engine's plan, what it changes and
+    """The preview of an operation says, by rule from the engine's plan, what it changes and
     what follows with the model calls and their cost, and what it leaves and why (a person's confirmation)."""
     from sragent import ops
     ctx = reviewed(tmp_path)

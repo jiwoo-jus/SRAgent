@@ -1,11 +1,11 @@
-"""The one list of stages (docs/refactor/04-refactor-plan.md §1.1 and §2).
+"""The one list of stages.
 
 Every other list of stages is derived from STAGES: the pipeline order and `--until` choices (pipeline.py), the
 model cells per stage and role (config.MODEL_CELLS, the run file's `models:`), the stages whose models are fixed once
 they have started (config_lock.STAGE_STARTED), the Needs-you groups (todos.STEPS), the Overview rows (ui/steps.py) and
 the stage list of the web interface (/api/state "registry").
 
-Roles (04 §1.2): the writer produces a stage's output; the verifier gives a second reading of the items that have a
+Roles: the writer produces a stage's output; the verifier gives a second reading of the items that have a
 reason (undecided, flagged, doubted). Each stage lists the roles it has. Model-call tags (`plan`, `screen_full_text`,
 ...) name what a call does; each stage lists the tag prefixes that belong to it.
 """
@@ -19,7 +19,7 @@ from typing import Callable
 class StageSpec:
     key: str
     label: str
-    llm: bool                                # has a model of its own (stage_models.<key>), fixed once it has started
+    llm: bool                                # has a model of its own (models.<key>.<role>), fixed once it has started
     produces: tuple[str, ...]                # node types (or meta keys, in brackets) this stage writes
     tags: tuple[str, ...] = ()               # model-call tag prefixes attributed to this stage
     roles: tuple[str, ...] = ("writer",)     # the model roles of this stage (a stage with llm=False has none)

@@ -2409,7 +2409,7 @@ def test_reassess_rob_resumes_without_paying_twice(tmp_path):
     assert r["redrafted"] == 3 - len(done) and "rob_reassess" not in ctx.store.meta
 
 
-# ---------------------------------------------------------------- long jobs and what goes out of date (06 chunk A)
+# ---------------------------------------------------------------- long jobs and what goes out of date
 
 def test_outputs_go_out_of_date_only_when_the_part_they_read_changes(tmp_path):
     import yaml
@@ -2535,7 +2535,7 @@ def test_an_update_stopped_partway_keeps_what_it_finished_and_continues(tmp_path
     assert p["done"] == p["total"]
 
 
-# ---------------------------------------------------------------- budget: a total and a limit per stage (06 chunk B)
+# ---------------------------------------------------------------- budget: a total and a limit per stage
 
 def test_the_budget_section_lists_every_stage_that_calls_a_model():
     import pytest
@@ -2552,8 +2552,6 @@ def test_the_budget_section_lists_every_stage_that_calls_a_model():
                       ({"total_usd": "unlimited", "stages": ok["stages"]}, "budget.total_usd")):
         with pytest.raises(ValueError, match=says):
             budget_limits({"budget": bad})
-    with pytest.raises(ValueError, match="budget_usd was replaced"):
-        load_config(None, {"budget_usd": 5})
 
 
 def test_a_stage_limit_stops_that_stage_only_and_says_which_limit(tmp_path):
@@ -3867,7 +3865,7 @@ def _tool_mock(script):
 
 
 def test_a_request_can_call_tools_before_it_answers(tmp_path, monkeypatch):
-    """LLM.chat_tools (04 §7): the model calls a tool, sees its result, answers; every step is a call booked to the
+    """LLM.chat_tools: the model calls a tool, sees its result, answers; every step is a call booked to the
     stage; after TOOL_STEPS calls it is asked for its answer; the answer and the trace are cached."""
     from sragent import pipeline, prompts, tools
     from sragent.llm import LLM

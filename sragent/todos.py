@@ -479,7 +479,7 @@ def to_operation(answer: dict) -> tuple[str, dict] | None:
             if ch is None:
                 ch = [{"domain": extra.get("domain"), "judgment": extra.get("judgment")}]
             return "rob.edit_domains", {"rid": rid, "changes": ch, "note": text}
-        if opt == "fix":   # the same operation as the study page's re-run (03 I06)
+        if opt == "fix":   # the same operation as the study page's re-run
             return "rob.recompute", {"rid": rid, "note": text}
         return None
     if tid.startswith("cs:"):

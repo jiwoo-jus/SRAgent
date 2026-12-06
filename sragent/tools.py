@@ -1,4 +1,4 @@
-"""Tools a model can call during one request (04 §7): the evidence locator of extraction, the feedback agent's
+"""Tools a model can call during one request: the evidence locator of extraction, the feedback agent's
 reading tools, and the planning session's PubMed tools. LLM.chat_tools runs the loop: the model asks for a tool,
 the tool's result is shown to it, until it answers. Every tool only reads; none changes the review.
 """

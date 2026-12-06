@@ -120,7 +120,7 @@ SRAgent/
     eval/          run_all (one evaluation run), screening_eval, stagewise, grounding_eval, synthesis_eval,
                    inject, claim1, claim2, judge_validation, stats, common
   tests/           offline tests + a schema-valid mock LLM
-  docs/            pipeline.md (how the pipeline works, stage by stage), screenshots, RESULTS.md (results log), refactor/ (the record of the refactor)
+  docs/            pipeline.md (how the pipeline works, stage by stage), screenshots, RESULTS.md (results log), roadmap.md (what is left to do)
   data/            resolved benchmark records (donners_2021_records.jsonl)
   runs/          run outputs (git-ignored); the same path as the run file under configs/
     benchmark/emicizumab_pk/gemini_agentonly/   the main results (section 11.0); eval/README.md lists its evaluations
@@ -328,7 +328,7 @@ What the stage pages ask of you (the *Needs you* part of each stage page)
 
 Decisions stay in sync: excluding a study removes it from the PMID list and from risk of bias immediately; "Update now" (or the Needs-you item that appears after any change) brings extraction and synthesis in line.
 
-Screenshots (2026-12-03) of a human-in-the-loop benchmark review, `benchmark/emicizumab_pk/check31_humanloop` (one low-cost model everywhere; the end-to-end check of chunk G in docs/refactor/06-update-plan.md): `docs/ui_overview.png` (Overview), `docs/ui_protocol.png` (the Protocol page: toolbar, the criteria with their group, asking the agent for a change, inputs and what uses it), `docs/ui_search.png`, `docs/ui_fulltexts.png` (Full texts), `docs/ui_eligibility.png` (Full-text screening, with the toolbar and the items table), `docs/ui_rob.png`, `docs/ui_synthesis.png`, `docs/ui_needs_you.png`, `docs/ui_settings.png`, `docs/ui_studies.png`, `docs/ui_study_page.png` (the eligibility review after extraction, settled by the verifier), `docs/ui_activity.png`, `docs/ui_configs.png` (the Configs page) and `docs/ui_config_editor.png` (editing the run file, with its check).
+Screenshots (2026-12-03) of a human-in-the-loop benchmark review, `benchmark/emicizumab_pk/check31_humanloop` (one low-cost model everywhere; the whole pipeline with a person's steps): `docs/ui_overview.png` (Overview), `docs/ui_protocol.png` (the Protocol page: toolbar, the criteria with their group, asking the agent for a change, inputs and what uses it), `docs/ui_search.png`, `docs/ui_fulltexts.png` (Full texts), `docs/ui_eligibility.png` (Full-text screening, with the toolbar and the items table), `docs/ui_rob.png`, `docs/ui_synthesis.png`, `docs/ui_needs_you.png`, `docs/ui_settings.png`, `docs/ui_studies.png`, `docs/ui_study_page.png` (the eligibility review after extraction, settled by the verifier), `docs/ui_activity.png`, `docs/ui_configs.png` (the Configs page) and `docs/ui_config_editor.png` (editing the run file, with its check).
 
 ![Overview](docs/ui_overview.png)
 
@@ -785,8 +785,8 @@ What was done to save budget, and what it bought.
 * Full text. Studies can only be included after a full-text review, and many papers are not open-licensed. Supply the requested PDFs (Full texts tab); open-access links that the server could not download are shown there.
 * Machine-read figure values (Azure / page images, and the figure reading of rows items) are approximate and labelled so; 24 of 24 checked by eye on the aspirin review matched the plot, but digitising curves precisely needs a dedicated tool. Figure reading does not run by itself after extraction yet (Data extraction → Read figures), and studies without a PDF of their own are skipped.
 * Batches and reply shapes on the openai and gemini providers are tested offline only; they have not been run on those services yet.
-* The evidence locator (`pipeline.evidence_locator`) and the feedback agent (`feedback.agent`) stay off: on the benchmark neither improved the result (docs/refactor/06-update-plan.md, chunk H, items 24 and 25).
-* The report for readers is written by hand in `report_plan.yaml` (numbers are computed tokens); a planning stage in which the agent proposes the plan with the team is designed (docs/refactor/07-report-planning.md) but not built.
+* The evidence locator (`pipeline.evidence_locator`) and the feedback agent (`feedback.agent`) stay off: on the benchmark neither improved the result.
+* The report for readers is written by hand in `report_plan.yaml` (numbers are computed tokens); a planning stage in which the agent proposes the plan with the team is designed but not built (docs/roadmap.md).
 * Citation chasing: OpenAlex's free shared budget is often exhausted; add `openalex_api_key`. The NCBI fallback only covers references and citations deposited in PMC.
 * Overgeneralisation detection (0/6 in both Claim 1 conditions) needs a dedicated scope check.
 * Cross-family judging was not possible in v2 (no credit with a third provider). Re-run the `judge` suite with an OpenAI or local judge2 when available; it only re-judges logged items.

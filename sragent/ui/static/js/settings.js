@@ -1,4 +1,4 @@
-/* Settings (04 §5): the model of each stage and role (the run file's models:; a stage's models are fixed once it
+/* Settings: the model of each stage and role (the run file's models:; a stage's models are fixed once it
    has started), the budget (the run file's budget:: the total and each stage's limit), every other run setting (the
    one list of settings, sragent/settings.py) and, for benchmark topics, evaluations.
    What to run is not here: each stage page's toolbar runs that stage. */

@@ -1,4 +1,4 @@
-"""Where a study's eligibility stands, from its two decision nodes (phase 2c; no imports from the package).
+"""Where a study's eligibility stands, from its two decision nodes (no imports from the package).
 
   screen:<rid>   title/abstract screening (stage 3): 'forward' or 'exclude' (a rule exclusion too)
   elig:<rid>     full-text screening (stage 5): 'include' | 'exclude' | 'awaiting'; a person's eligibility decision

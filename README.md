@@ -105,6 +105,6 @@ Tests run offline (network access is blocked) and use no API credits. `tests/tes
 sragent/    pipeline, stages, sources, feedback, evaluation, web interface, LLM and local-model clients
 configs/    the model catalog, benchmark and review topics with their run files (see configs/README.md)
 data/       bundled SYNERGY records for the example
-docs/       how the pipeline works (pipeline.md), screenshots of the web interface, the results log (RESULTS.md) and the record of the refactor (refactor/)
+docs/       how the pipeline works (pipeline.md), screenshots of the web interface, the results log (RESULTS.md) and what is left to do (roadmap.md)
 tests/      offline tests
 ```
