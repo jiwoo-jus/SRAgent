@@ -1,11 +1,11 @@
-"""What a reviewer can do to any output, outside the to-do list.
+"""What a reviewer can do to any output, outside Needs you.
 
   add_comment / resolve_comment   free-text comments on a study, an output or the whole review
                                   (optionally sent to the agent as feedback; that is a job)
   edit                            manual edits WITHOUT the LLM: eligibility decision, extracted values,
                                   risk-of-bias domains, synthesis statements. Every edit is a new
                                   version (actor=user) with the note in the history. When other
-                                  outputs depend on the edited one, a to-do offers to update them.
+                                  outputs depend on the edited one, Needs you offers to update them.
   rerun                           re-run one agent step (screening, extraction, risk of bias) for one
                                   study, with the model chosen for the job and an optional note. The
                                   new result and the dependent revisions it causes are computed in a

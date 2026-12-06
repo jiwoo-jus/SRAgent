@@ -351,7 +351,7 @@ def execute(ctx: Ctx, cs: dict | None = None, roots: set[str] | None = None, tag
 
 def propose(ctx: Ctx, nodes: list[str], tag: str = "update") -> str | None:
     """Bring the given out-of-date nodes up to date in a sandbox and save the result as a proposal
-    (a change set the To-do list offers to accept or reject). Returns the change set id."""
+    (a change set Needs you offers to accept or reject). Returns the change set id."""
     import dataclasses
     import time
     from . import feedback
@@ -572,7 +572,7 @@ def _synthesis(ctx: Ctx, cs: dict, items: list[dict], tag: str) -> None:
 
 
 def describe(p: dict) -> list[str]:
-    """Plain lines for the To-do list and the log."""
+    """Plain lines for Needs you and the log."""
     lines = []
     for i in p["items"]:
         if i["action"] == "kept":

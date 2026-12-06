@@ -1,4 +1,4 @@
-"""The human to-do list: every decision the review needs from a person, asked simply.
+"""The items of Needs you: every decision the review needs from a person, asked simply.
 
 Each to-do has a short question, a few option buttons, an optional free-text box and (sometimes) one
 extra field. Answers are written to <run_dir>/human_decisions.jsonl (an audit trail and research data)

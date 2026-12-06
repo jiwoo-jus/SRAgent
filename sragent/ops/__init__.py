@@ -1,6 +1,6 @@
 """Operations: one function per thing a person or the agent can do (docs/refactor/04-refactor-plan.md §4, phase 3).
 
-Every way into a review (the web interface, the To-do list, the command line, a job) calls these functions, so an
+Every way into a review (the web interface, Needs you, the command line, a job) calls these functions, so an
 action has one implementation and behaves the same wherever it is started. The decorator gives each operation the
 same handling:
 

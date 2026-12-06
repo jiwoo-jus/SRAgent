@@ -9,8 +9,8 @@ documents (01, 02) and the verified inconsistency list (03). Everything here is 
 ## 0. The five rules the refactor enforces
 
 1. **One registry.** Stage keys, labels, order, node types, human-decision kinds, model roles, lock
-   rules, tags and UI pages all derive from one `StageSpec` list. Today there are eight parallel lists
-   (01 §0.4) and they disagree.
+   rules, tags and UI pages all derive from one `StageSpec` list. On 2026-11-05 there were eight parallel lists,
+   and they disagreed.
 2. **Everything that influences an output is a node with edges.** No `store.meta` key, file or flag may
    change what the pipeline or the UI does without the graph seeing it. "Out of date" is then always a
    version comparison, and the preview before a change is always complete.
@@ -330,7 +330,7 @@ stage × role; a cell locks when the stage has produced its first output; the ve
 locks with it. Cost attribution and the cache key use `(stage, role)`; the estimate reads the registry's
 call shapes instead of a hand-maintained table.
 
-Information fixes that fall out of the registry (see 05 §3 for the current matrix):
+Information fixes that fall out of the registry (what each model sees now: docs/pipeline.md §5.2):
 
 - the upward eligibility check reads the same text budget the extractor read, not 15k;
 - `SEARCH_REFINE` gets the validated synonyms like the other two search prompts;

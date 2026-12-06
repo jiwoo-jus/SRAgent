@@ -15,7 +15,7 @@ from .stages import report
 
 
 def pending_changes(ctx: Ctx) -> dict:
-    """What sync_dependents would do (no LLM calls) - used by the UI to-do list."""
+    """What sync_dependents would do (no LLM calls) - used by Needs you."""
     st = ctx.store
     inc = set(st.included_ids())
     need_extract = sorted(r for r in inc if st.get(f"ext:{r}") is None)

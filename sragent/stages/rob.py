@@ -76,7 +76,7 @@ def reasons_of(data: dict) -> list[dict]:
 
 
 def needs_person(data: dict) -> bool:
-    """A draft goes to a person's To-do list only with a reason the verifier did not settle."""
+    """A draft goes to Needs you only with a reason the verifier did not settle."""
     if data.get("human_confirmed"):
         return False
     v = data.get("rob_verify") or {}

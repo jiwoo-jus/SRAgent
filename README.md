@@ -4,7 +4,7 @@ SRAgent is a human-in-the-loop agent for systematic reviews. Given a review ques
 
 This is a research prototype. Decisions, quality assessments and synthesis statements are drafts for a human reviewer.
 
-The full documentation (data, workflow, inputs and outputs, evaluation design and results) is in **[GUIDE.md](GUIDE.md)**.
+The full documentation (data, workflow, inputs and outputs, evaluation design and results) is in **[GUIDE.md](GUIDE.md)**; how the pipeline works, stage by stage, is in **[docs/pipeline.md](docs/pipeline.md)**.
 
 ## Pipeline
 
@@ -105,6 +105,6 @@ Tests run offline (network access is blocked) and use no API credits. `tests/tes
 sragent/    pipeline, stages, sources, feedback, evaluation, web interface, LLM and local-model clients
 configs/    the model catalog, benchmark and review topics with their run files (see configs/README.md)
 data/       bundled SYNERGY records for the example
-docs/       screenshots of the web interface, the results log (RESULTS.md) and the design notes of the refactor (refactor/)
+docs/       how the pipeline works (pipeline.md), screenshots of the web interface, the results log (RESULTS.md) and the record of the refactor (refactor/)
 tests/      offline tests
 ```

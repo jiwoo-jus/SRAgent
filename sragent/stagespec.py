@@ -2,7 +2,7 @@
 
 Every other list of stages is derived from STAGES: the pipeline order and `--until` choices (pipeline.py), the
 model cells per stage and role (config.MODEL_CELLS, the run file's `models:`), the stages whose models are fixed once
-they have started (config_lock.STAGE_STARTED), the To-do groups (todos.STEPS), the Overview rows (ui/steps.py) and
+they have started (config_lock.STAGE_STARTED), the Needs-you groups (todos.STEPS), the Overview rows (ui/steps.py) and
 the stage list of the web interface (/api/state "registry").
 
 Roles (04 §1.2): the writer produces a stage's output; the verifier gives a second reading of the items that have a

@@ -347,7 +347,7 @@ STEP_TO_STAGE = {"feedback": "review"}
 
 
 def needs_you(ctx) -> dict[str, list[dict]]:
-    """The review's waiting items (the To-do list's required items), grouped by stage; each links to its stage page."""
+    """The review's waiting items (the required items of Needs you), grouped by stage; each links to its stage page."""
     from .. import todos
     out: dict[str, list[dict]] = defaultdict(list)
     if not ctx.store.get("protocol"):

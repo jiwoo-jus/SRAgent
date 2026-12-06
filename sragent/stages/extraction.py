@@ -2,7 +2,8 @@
 
 Every field = {"value", "evidence": sentence ids, "spans"/"quote": the located sentences,
 "check": location status, "terms": DB validation (if any)}.
-Fields whose evidence cannot be located in the source are flagged for the reviewer.
+A value with no sentence behind it is flagged for the reviewer; a number not found as written and a term a vocabulary
+does not list are markers beside the value.
 """
 from __future__ import annotations
 

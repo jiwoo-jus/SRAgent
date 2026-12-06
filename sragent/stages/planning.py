@@ -1,7 +1,8 @@
 """Stage 1: review planning -> protocol (PICO, atomic eligibility criteria, key concepts).
 
-A human checkpoint: the protocol is written to <run_dir>/protocol.yaml. Edit it and the next
-`sragent run` uses your edited version (it is never silently overwritten).
+The stored protocol is the review's; <run_dir>/protocol.yaml is its export. A person changes it on the Protocol page
+(asking the agent, or Edit criteria), or edits the file and applies it with protocol.import_file (`sragent rescreen`);
+a run that finds the file edited stops and asks for that import (file_differs).
 """
 from __future__ import annotations
 

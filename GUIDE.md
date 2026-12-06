@@ -9,6 +9,8 @@ So the code does two things.
 1. **The agent.** It runs the whole review workflow (planning, search, screening, extraction, risk of bias, synthesis, report). Every output is a versioned node in a dependency graph and is linked to the source sentences that support it (section and character offsets, so every claim is trackable). User feedback is checked against that evidence and then propagated to every affected output.
 2. **The evaluation.** Each claim is turned into hypotheses about LLM behaviour. Gold answers come **by construction** (planted errors with known corrections, plus a published benchmark), so an LLM judge can score most things. The judge itself is validated with known-answer controls and a second judge, and only a small audit sheet is left for humans.
 
+How the pipeline works, stage by stage (what each stage reads, decides and writes, the dependency graph, the update engine, the models and what each sees): **[docs/pipeline.md](docs/pipeline.md)**.
+
 Contents
 
 1. Quick start
@@ -118,6 +120,7 @@ SRAgent/
     eval/          run_all (one evaluation run), screening_eval, stagewise, grounding_eval, synthesis_eval,
                    inject, claim1, claim2, judge_validation, stats, common
   tests/           offline tests + a schema-valid mock LLM
+  docs/            pipeline.md (how the pipeline works, stage by stage), screenshots, RESULTS.md (results log), refactor/ (the record of the refactor)
   data/            resolved benchmark records (donners_2021_records.jsonl)
   runs/          run outputs (git-ignored); the same path as the run file under configs/
     benchmark/emicizumab_pk/gemini_agentonly/   the main results (section 11.0); eval/README.md lists its evaluations
@@ -214,6 +217,8 @@ Other SYNERGY reviews (26 in total) can be used by changing `records.synergy_key
 ---
 
 ## 6. Workflow
+
+The outline below; every stage in detail (what it reads, how it decides, what it writes, where a person comes in, what brings it up to date) is in [docs/pipeline.md](docs/pipeline.md).
 
 ```
  question + seed criteria
@@ -323,7 +328,7 @@ What the stage pages ask of you (the *Needs you* part of each stage page)
 
 Decisions stay in sync: excluding a study removes it from the PMID list and from risk of bias immediately; "Update now" (or the Needs-you item that appears after any change) brings extraction and synthesis in line.
 
-Screenshots (2026-12-03) of a human-in-the-loop benchmark review, `benchmark/emicizumab_pk/check31_humanloop` (one low-cost model everywhere; the end-to-end check of chunk G in docs/refactor/06-update-plan.md): `docs/ui_overview.png` (Overview), `docs/ui_protocol.png` (the Protocol page: toolbar, the criteria with their group, asking the agent for a change, inputs and what uses it), `docs/ui_search.png`, `docs/ui_fulltexts.png` (Full texts), `docs/ui_eligibility.png` (Full-text screening, with the toolbar and the items table), `docs/ui_rob.png`, `docs/ui_synthesis.png`, `docs/ui_needs_you.png`, `docs/ui_settings.png`, `docs/ui_studies.png`, `docs/ui_study_page.png` (the eligibility review after extraction, settled by the verifier), `docs/ui_activity.png`, `docs/ui_configs.png` (the Configs page) and `docs/ui_config_editor.png` (editing the run file, with its check). The screenshots of the interface before the refactor are kept in `docs/refactor/as-is/` for docs/refactor/02-ui-as-is.md.
+Screenshots (2026-12-03) of a human-in-the-loop benchmark review, `benchmark/emicizumab_pk/check31_humanloop` (one low-cost model everywhere; the end-to-end check of chunk G in docs/refactor/06-update-plan.md): `docs/ui_overview.png` (Overview), `docs/ui_protocol.png` (the Protocol page: toolbar, the criteria with their group, asking the agent for a change, inputs and what uses it), `docs/ui_search.png`, `docs/ui_fulltexts.png` (Full texts), `docs/ui_eligibility.png` (Full-text screening, with the toolbar and the items table), `docs/ui_rob.png`, `docs/ui_synthesis.png`, `docs/ui_needs_you.png`, `docs/ui_settings.png`, `docs/ui_studies.png`, `docs/ui_study_page.png` (the eligibility review after extraction, settled by the verifier), `docs/ui_activity.png`, `docs/ui_configs.png` (the Configs page) and `docs/ui_config_editor.png` (editing the run file, with its check).
 
 ![Overview](docs/ui_overview.png)
 

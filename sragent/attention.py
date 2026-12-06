@@ -12,7 +12,7 @@ they describe holds, and nobody has to close them:
                      date with the edit: answered by updating them (a proposal) or by marking them current
 
 Each note has the shape of an open flag (id, text, status, source, actor, derived=True) so the report, the study
-page and the To-do list show stored flags and derived notes alike. Stored flags remain for what is an event, not a
+page and Needs you show stored flags and derived notes alike. Stored flags remain for what is an event, not a
 state: a self-check result, an unrecognised term, an eligibility doubt, a disagreement with feedback.
 """
 from __future__ import annotations
