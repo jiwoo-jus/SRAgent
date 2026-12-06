@@ -347,7 +347,7 @@ function renderTodo(){   // the To-do forms redraw the page they are on (a stage
   if (tab === "stage") renderStage(); else if (tab === "needs") renderNeeds(); else render();
 }
 /* protocol: ask the agent for a change in plain words, or edit criteria in place; then approve */
-const PC = {edit:null, groups:{}, ask:"", busy:""};
+const PC = {edit:null, groups:{}, ask:"", busy:"", rob:null};
 const PC_CHIPS = ["Widen the design criterion to any non-randomised intervention study, including case series and case reports",
   "Add an English-language criterion", "Move the outcome criterion to the title/abstract stage", "Merge overlapping exclusion criteria"];
 function protocolCard(t){
@@ -372,7 +372,7 @@ function protocolCard(t){
       ${labels.map(g => `<div class="field" style="margin-bottom:6px"><label class="xs mut" style="min-width:64px">Group ${esc(g)}</label><input value="${esc(PC.groups[g]||"")}" placeholder="e.g. human model studied: cells, tissue or pregnant women" oninput="PC.groups['${esc(g)}']=this.value"></div>`).join("")}` : "";
   const revs = (t.revisions || []).map(r => `<div class="small" style="margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px">
       ${r.instruction ? `<span class="mut">You:</span> ${esc(r.instruction)}<br>` : ""}<span class="mut">${r.actor === "agent" ? "Agent:" : "Edited:"}</span> ${esc(r.explanation || r.reason || "")}
-      ${r.changed && (r.changed.changed||[]).concat(r.changed.added||[], r.changed.removed||[]).length ? `<span class="xs mut">(changed ${esc((r.changed.changed||[]).join(", "))}${(r.changed.added||[]).length ? "; added " + esc(r.changed.added.join(", ")) : ""}${(r.changed.removed||[]).length ? "; removed " + esc(r.changed.removed.join(", ")) : ""})</span>` : ""}</div>`).join("");
+      ${r.changed && (r.changed.changed||[]).concat(r.changed.added||[], r.changed.removed||[]).length ? `<span class="xs mut">(changed ${esc((r.changed.changed||[]).join(", "))}${(r.changed.added||[]).length ? "; added " + esc(r.changed.added.join(", ")) : ""}${(r.changed.removed||[]).length ? "; removed " + esc(r.changed.removed.join(", ")) : ""})</span>` : ""}${r.changed && r.changed.risk_of_bias ? ` <span class="xs mut">(risk of bias changed)</span>` : ""}</div>`).join("");
   const opts = t.options.map(o => `<button class="choice ${a.option===o.value?"on":""}" onclick="pick('${t.id}','${o.value}')"><span class="rd"></span>${esc(o.label)}</button>`).join("");
   const hint = (t.options.find(o => o.value === a.option) || {}).hint;
   return `<div class="card tcard" id="c-protocol" data-step="protocol">
@@ -381,6 +381,7 @@ function protocolCard(t){
     <div class="card-b"><div class="q">${esc(t.question)}</div>
       <div class="tw" style="border:1px solid var(--line);border-radius:10px;margin-bottom:14px"><table class="crit"><thead><tr><th>ID</th><th>Type</th><th class="hide-xs">Applied at</th><th>Criterion</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${PC.edit ? `${gnames}<div class="row" style="gap:8px;margin-bottom:14px"><button class="btn primary" onclick="pcEditSave()">Save criteria (no LLM)</button><button class="btn" onclick="pcEditAdd()">Add a criterion</button><button class="btn" onclick="PC.edit=null;renderTodo()">Cancel</button></div>` : ""}
+      ${robSection(t.rob || {domains:[]})}
       <div style="margin-top:4px"><div class="small" style="font-weight:600">Ask the agent to change it</div>
         <div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0">${PC_CHIPS.map(c => `<button class="btn sm ghost" onclick="pcAsk(${JSON.stringify(c).replace(/"/g, "&quot;")})">${esc(c)}</button>`).join("")}</div>
         <div class="field"><input placeholder="e.g. split I2 by strategy type; drop E6; require a comparator" value="${esc(PC.ask)}" oninput="PC.ask=this.value" onkeydown="if(event.key==='Enter')pcAsk(this.value)">
@@ -416,6 +417,37 @@ function verifyBox(v){
     <div class="small" style="margin-top:6px"><b>Verifier</b> (${esc(v.by||"")}): ${esc(v.decision)}. ${esc(v.explanation||"")}</div>
     ${(v.differs_on||[]).map(d => `<div class="xs mut" style="margin-top:3px">${esc(d.id)}: ${esc(d.assessment)}${d.reason ? " · " + esc(d.reason) : ""}${(d.evidence||[]).length ? ` <span class="mono">${esc(d.evidence.join(", "))}</span>` : ""}</div>`).join("")}
     <div style="margin-top:6px">${badge(o[0], o[1], "dot")}</div></div>`;
+}
+/* the risk-of-bias tool and domains: the protocol's (drafted by the agent, approved or changed here) or the topic
+   file's (shown; changed under Data extraction) */
+function robSection(r){
+  const e = PC.rob, own = r.source !== "topic";
+  const head = `<div class="row" style="gap:8px;margin:4px 0 6px"><div class="small grow" style="font-weight:600">Risk of bias${r.tool ? ` <span class="mut" style="font-weight:400">· ${esc(r.tool)}</span>` : ""}</div>
+      ${own && !e && r.domains.length ? `<button class="btn sm ghost" onclick="pcRobStart()">${ic("edit","sm")} Edit risk of bias</button>` : ""}</div>`;
+  if (e) {
+    const rows = e.domains.map((d, i) => `<tr style="${d.remove ? "opacity:.45" : ""}"><td><input class="mono" style="width:190px" value="${esc(d.name||"")}" placeholder="domain_name" oninput="PC.rob.domains[${i}].name=this.value"></td>
+        <td><textarea rows="2" style="width:100%" placeholder="The question the assessor answers" oninput="PC.rob.domains[${i}].description=this.value">${esc(d.description||"")}</textarea>
+          <button class="link small" onclick="PC.rob.domains[${i}].remove=!PC.rob.domains[${i}].remove;renderTodo()">${d.remove ? "keep" : "remove"}</button></td></tr>`).join("");
+    return `${head}<div class="field" style="margin-bottom:8px;max-width:520px"><label class="xs mut" style="min-width:40px">Tool</label><input value="${esc(e.tool)}" placeholder="e.g. RoB 2, or Custom: ..." oninput="PC.rob.tool=this.value"></div>
+      <div class="tw" style="border:1px solid var(--line);border-radius:10px;margin-bottom:8px"><table class="crit"><thead><tr><th>Domain</th><th>What the assessor judges</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="row" style="gap:8px;margin-bottom:14px"><button class="btn primary" onclick="pcRobSave()">Save risk of bias (no LLM)</button><button class="btn" onclick="PC.rob.domains.push({name:'',description:''});renderTodo()">Add a domain</button><button class="btn" onclick="PC.rob=null;renderTodo()">Cancel</button></div>`;
+  }
+  if (!r.domains.length)
+    return `${head}<div class="small mut" style="margin-bottom:14px">No domains yet. <button class="link small" onclick="pcAsk('Draft the risk-of-bias tool and domains that fit the study designs the criteria admit')">Ask the agent to draft them</button> (one call), or write <code>rob_domains</code> in the topic file.</div>`;
+  return `${head}<div class="tw" style="border:1px solid var(--line);border-radius:10px;margin-bottom:6px"><table class="crit"><thead><tr><th>Domain</th><th>What the assessor judges</th></tr></thead><tbody>
+      ${r.domains.map(d => `<tr><td class="mono" style="font-weight:600;white-space:nowrap">${esc(d.name)}</td><td>${esc(d.description)}</td></tr>`).join("")}</tbody></table></div>
+    <div class="xs mut" style="margin-bottom:14px">${own ? "Drafted by the agent with the criteria. Each included study is judged on every domain (low, some concerns, high or unclear) with the sentences behind it. A change here keeps the approval and changes no screening decision; assessments already made are brought up to date."
+      : "Written in the topic file (rob_domains); change them under Data extraction, Data items and quality domains."}</div>`;
+}
+function pcRobStart(){ const t = S.todos.find(x => x.kind === "protocol"); const r = t.rob || {}; PC.rob = {tool: r.tool || "", domains: (r.domains || []).map(d => ({...d}))}; renderTodo(); }
+async function pcRobSave(){
+  const body = {tool: PC.rob.tool.trim(), domains: PC.rob.domains.filter(d => !d.remove).map(d => ({name:(d.name||"").trim(), description:(d.description||"").trim()}))};
+  PC.busy = "Saving…"; renderTodo();
+  const r = (await runOp("protocol.edit_rob", body, "Change the risk of bias")) || {ok: false, message: "cancelled"};
+  PC.busy = "";
+  const m = document.getElementById("m-protocol"); if (m) msg(m, r);
+  if (!r.ok) toast(r.message || r.error || "Failed", true); else { toast(r.message || "Saved"); PC.rob = null; }
+  await refresh(true); renderTodo();
 }
 function pcEditStart(){ const t = S.todos.find(x => x.kind === "protocol"); PC.edit = (t.criteria || []).map(c => ({...c})); PC.groups = {...(t.groups || {})}; renderTodo(); }
 function pcEditAdd(){
@@ -458,23 +490,27 @@ function fieldsCard(t){
       <td colspan="2"><textarea rows="2" style="width:100%" oninput="FC.edit.domains[${i}].description=this.value">${esc(d.description||"")}</textarea>
         <button class="link small" onclick="FC.edit.domains[${i}].remove=!FC.edit.domains[${i}].remove;renderTodo()">${d.remove ? "keep" : "remove"}</button></td></tr>`
     : `<tr><td class="mono" style="font-weight:600">${esc(d.name)}</td><td colspan="2">${esc(d.description)}</td></tr>`;
-  const F = e ? e.fields : t.fields, D = e ? e.domains : t.domains;
+  const robHere = t.rob_source === "topic";      // the protocol's domains are changed on the Protocol page
+  const F = e ? e.fields : t.fields, D = e && robHere ? e.domains : t.domains;
+  const drowAt = (d, i) => robHere ? drow(d, i) : `<tr><td class="mono" style="font-weight:600">${esc(d.name)}</td><td colspan="2">${esc(d.description)}</td></tr>`;
   return `<div class="card"><div class="card-b"><div class="q">${esc(t.question)}</div>
     <div class="small" style="font-weight:600;margin-top:4px">Extraction items</div>
     <div class="tw" style="border:1px solid var(--line);border-radius:10px;margin:6px 0 12px"><table class="crit"><thead><tr><th>Name</th><th>Kind</th><th>What to extract</th></tr></thead><tbody>${F.map(frow).join("")}</tbody></table></div>
     ${e ? `<button class="btn sm" onclick="FC.edit.fields.push({name:'',description:''});renderTodo()">Add an item</button>` : ""}
     <div class="small" style="font-weight:600;margin-top:14px">Quality domains${t.tool ? ` <span class="mut" style="font-weight:400">· ${esc(t.tool)}</span>` : ""}</div>
-    <div class="tw" style="border:1px solid var(--line);border-radius:10px;margin:6px 0 12px"><table class="crit"><thead><tr><th>Name</th><th colspan="2">What to judge</th></tr></thead><tbody>${D.map(drow).join("")}</tbody></table></div>
-    ${e ? `<button class="btn sm" onclick="FC.edit.domains.push({name:'',description:''});renderTodo()">Add a domain</button>` : ""}
+    <div class="tw" style="border:1px solid var(--line);border-radius:10px;margin:6px 0 12px"><table class="crit"><thead><tr><th>Name</th><th colspan="2">What to judge</th></tr></thead><tbody>${D.map(drowAt).join("")}</tbody></table></div>
+    ${e && robHere ? `<button class="btn sm" onclick="FC.edit.domains.push({name:'',description:''});renderTodo()">Add a domain</button>` : ""}
+    ${robHere ? "" : `<div class="xs mut">${D.length ? "Drafted with the protocol: change them on the Protocol page (Risk of bias)." : "None yet: the agent drafts them with the protocol (Protocol page)."}</div>`}
     <div class="xs mut" style="margin-top:12px">${t.n_extracted ? `${t.n_extracted} of ${t.n_included} included studies are extracted. A new or changed item is extracted for each of them on "Update now" (one extraction call per study; values you edited are kept); a removed item is dropped. A new domain is judged the same way; your confirmed judgments are kept.` : "Nothing is extracted yet: changes apply from the first extraction on."} The change is a review-defining setting: it is written to the topic file, accepted on your behalf and recorded.</div>
   </div>
   <div class="card-f">${e ? `<button class="btn primary" onclick="fcSave()" ${FC.busy ? "disabled" : ""}>${ic("check","sm")} Save (no LLM)</button><button class="btn" onclick="FC.edit=null;renderTodo()">Cancel</button>`
-    : `<button class="btn" onclick="fcEdit()">${ic("edit","sm")} Edit items and domains</button>`}<span class="hint">${esc(FC.busy)}</span><span id="m-fields" class="msg"></span></div></div>`;
+    : `<button class="btn" onclick="fcEdit()">${ic("edit","sm")} ${robHere ? "Edit items and domains" : "Edit items"}</button>`}<span class="hint">${esc(FC.busy)}</span><span id="m-fields" class="msg"></span></div></div>`;
 }
 function fcEdit(){ const t = S.todos.find(x => x.kind === "fields"); FC.edit = {fields: t.fields.map(f => ({...f})), domains: t.domains.map(d => ({...d}))}; renderTodo(); }
 async function fcSave(){
+  const t = S.todos.find(x => x.kind === "fields");
   const body = {op:"save", fields: FC.edit.fields.filter(f => !f.remove).map(f => ({name:f.name.trim(), kind:f.kind||"", description:f.description.trim()})),
-                domains: FC.edit.domains.filter(d => !d.remove).map(d => ({name:d.name.trim(), description:d.description.trim()}))};
+                ...(t && t.rob_source === "topic" ? {domains: FC.edit.domains.filter(d => !d.remove).map(d => ({name:d.name.trim(), description:d.description.trim()}))} : {})};
   FC.busy = "Saving…"; renderTodo();
   const r = await api("/api/data_items", body);
   FC.busy = "";
@@ -502,7 +538,9 @@ function searchCard(t){
   const confBox = conf ? `<div class="callout info" style="margin:0 0 12px">${ic("check")}<div class="grow"><b>Confirmed:</b> ${esc(conf.variant || "your query")} · ${fmt(conf.count)} hits · ${esc(conf.ts || "")}
       <div class="xs mono" style="white-space:pre-wrap;word-break:break-word;margin-top:4px">${esc(conf.query)}</div>
       <div class="xs mut" style="margin-top:4px">The search runs with this query (Run: up to stage 2 or later). <button class="link small" onclick="ssClear()">Change it</button></div></div></div>` : "";
-  const need = t.required && !conf ? `<div class="callout warn" style="margin:0 0 12px">${ic("warn")}<div class="grow">The search waits for a confirmed query (<code>pipeline.confirm_search</code>).</div></div>` : "";
+  const need = t.required && !conf ? `<div class="callout warn" style="margin:0 0 12px">${ic("warn")}<div class="grow">The search runs only with a query you confirm (setting <i>Confirm the search query first</i>). ${vars.length
+      ? "Pick one of the queries below, ask for a change or write your own, <b>Confirm this query</b>, then <b>Run</b> again: that run searches PubMed with it."
+      : "<b>Run</b> (or Suggest alternatives) drafts the agent's query and five alternatives with their PubMed counts; you then confirm one and Run again."}</div></div>` : "";
   return `<div class="grp" id="g-search" data-step="search">${grpHead("Search strategy", null, `The agent's PubMed query and alternatives, each with its hit count${t.maxdate ? ` (up to ${esc(t.maxdate)})` : ""}${t.retmax ? `; the run fetches at most ${fmt(t.retmax)} records` : ""}. Pick one, ask for a change in plain words, or write your own, then confirm.`)}
     <div class="card"><div class="card-b">${need}${confBox}
       ${vars.length ? `<div class="tw"><table><thead><tr><th></th><th>Query</th><th class="r">PubMed</th></tr></thead><tbody>${rows}</tbody></table></div>`
@@ -1323,7 +1361,7 @@ function renderActivity(){
 const CF = {sub:"list", arg:"", shown:null, L:null, q:"", file:null, text:"", path:"", dirty:false, chk:null, created:null, nt:null, nr:null};
 const KIND_LABEL = {run:"Run file", topic:"Topic", catalog:"Model catalog", other:"YAML"};
 const KIND_SUB = {run:"A run = the folder's topic + the models it chooses + run settings. Its outputs go to the same path under runs/.",
-  topic:"What to review: question, eligibility, records, extraction fields and risk-of-bias domains. Shared by every run file in this folder.",
+  topic:"What to review: question, eligibility, records, extraction fields and, optionally, risk-of-bias domains. Shared by every run file in this folder.",
   catalog:"Facts about each model (provider, price), written once. Run files choose models from it by name.", other:"A YAML file under configs/."};
 const CF_HELP = {
   run:`<p style="margin-top:0"><code>include:</code> loads this folder's <code>topic.yaml</code>; keys written here override it, and nested sections merge key by key. Anything not written takes its default. Models are chosen by name per stage and role (<code>models.default.writer</code>, <code>models.&lt;stage&gt;.writer</code> or <code>.verifier</code>, <code>eval.models.judge</code>); their provider and price come from <code>configs/models.yaml</code>. <code>budget</code> is required: <code>total_usd</code> and a limit for every stage that calls a model (Settings → Budget edits it).</p>
@@ -1336,7 +1374,7 @@ const CF_HELP = {
     <tr><td><code>screening_rules</code></td><td>exclusions before any LLM call: empty_record, conference_abstract, erratum, editorial, review, off_topic_no_abstract</td></tr>
     <tr><td><code>records.source</code></td><td><code>pubmed</code> (with <code>pubmed_retmax</code>, <code>maxdate</code>), <code>file</code> (a JSONL path) or <code>synergy</code> (benchmark)</td></tr>
     <tr><td><code>extraction_fields</code></td><td><code>{name, description, kind}</code>; kind <code>drug</code> or <code>disease</code> turns on term checks; kind <code>rows</code> with <code>columns</code> (each a list of values, <code>number</code> or <code>text</code>) extracts one row per result for a quantitative synthesis</td></tr>
-    <tr><td><code>rob_tool_name</code>, <code>rob_domains</code></td><td>quality tool and its domains <code>{name, description}</code></td></tr></tbody></table>`,
+    <tr><td><code>rob_tool_name</code>, <code>rob_domains</code></td><td>optional: the risk-of-bias tool and its domains <code>{name, description}</code>; without domains the agent drafts them with the protocol (the tool named here, if any)</td></tr></tbody></table>`,
   catalog:`<p style="margin-top:0">One entry per model under <code>models:</code>. Only facts about the model go here; choices (effort, <code>max_tokens</code>, <code>concurrency</code>, <code>api_env</code>) go in the run file.</p>
     <table class="sumt keys"><tbody>
     <tr><td><code>provider</code></td><td><code>openai</code> · <code>gemini</code> · <code>anthropic</code> · <code>local</code></td></tr>
@@ -1615,11 +1653,6 @@ population: Who was studied (age, condition, severity).
 intervention [drug]: Drug or intervention, dose and regimen.
 comparator [drug]: Comparator or control.
 outcomes: Main results with numbers, units, timepoints and uncertainty.`;
-const NT_ROB = `randomization: Random sequence generation and allocation concealment.
-deviations: Deviations from the intended interventions.
-missing_data: Missing outcome data.
-measurement: Measurement of the outcome.
-selective_reporting: Selection of the reported result.`;
 function catDefault(){ const m = ((CF.L && CF.L.catalog_models) || []).map(x => x.name); return m.includes("gemini-3.8-flash") ? "gemini-3.8-flash" : m[0] || ""; }
 function catJudge(agent){   // a judge from another provider when there is one
   const C = (CF.L && CF.L.catalog_models) || [], a = C.find(x => x.name === agent);
@@ -1634,7 +1667,7 @@ async function renderNewForm(){
   if (tab !== "configs" || !["new-topic","new-run"].includes(CF.sub)) return;
   if (CF.sub === "new-topic") {
     if (!CF.nt) CF.nt = {key:"", question:"", seed_eligibility:"", source:"pubmed", maxdate:today(), pubmed_retmax:1000, records_file:"",
-      extraction_fields:NT_FIELDS, rob_tool_name:"RoB 2", rob_domains:NT_ROB, agent_model:catDefault(), agent_effort:"low", human_mode:"human_in_the_loop",
+      extraction_fields:NT_FIELDS, rob_tool_name:"", rob_domains:"", agent_model:catDefault(), agent_effort:"low", human_mode:"human_in_the_loop",
       fulltext_unclear:"include", budget_usd:10, contact_email:"", run_name:"run", settings:{}};
   } else {
     const topics = CF.L.topics.filter(t => !t.template);
@@ -1700,15 +1733,21 @@ function drawNewForm(){
           : `<input style="flex:1;min-width:240px" placeholder="data/my_records.jsonl (from the project root)" value="${esc(o.records_file)}" oninput="setNf('records_file',this.value)">`}</div>
         <div class="hint">${o.source === "pubmed" ? "The agent writes the PubMed query from the question and criteria." : "One JSON record per line (pmid, title, abstract, …)."}</div></div>
     </div></div></div>
-    <div class="card"><div class="card-h"><div class="grow"><h2>What to extract and assess</h2><div class="sub">One per line, <code>name: description</code>. Add <code>[drug]</code> or <code>[disease]</code> after a name to check its terms in RxNorm, PubChem, ChEMBL or MONDO.</div></div></div><div class="card-b"><div class="form">
+    <div class="card"><div class="card-h"><div class="grow"><h2>What to extract</h2><div class="sub">One per line, <code>name: description</code>. Add <code>[drug]</code> or <code>[disease]</code> after a name to check its terms in RxNorm, PubChem, ChEMBL or MONDO.</div></div></div><div class="card-b"><div class="form">
       <label>Extraction fields</label><div><textarea class="mono" rows="6" oninput="setNf('extraction_fields',this.value)">${esc(o.extraction_fields)}</textarea></div>
-      <label>Risk-of-bias tool</label><div><input style="width:100%;max-width:360px" value="${esc(o.rob_tool_name)}" oninput="setNf('rob_tool_name',this.value)"></div>
-      <label>Its domains</label><div><textarea class="mono" rows="5" oninput="setNf('rob_domains',this.value)">${esc(o.rob_domains)}</textarea></div>
     </div></div></div>
     <div class="card"><div class="card-h"><div class="grow"><h2>How to run it</h2><div class="sub">The first run file of this topic. Add more later (other models or people mode) with New run file.</div></div></div><div class="card-b"><div class="form">
       ${peopleFields(o)}
       <label>Run file name</label><div><input style="width:200px" value="${esc(o.run_name)}" oninput="this.value=this.value.replace(/[^A-Za-z0-9_.-]/g,'_');setNf('run_name',this.value)"></div>
-    </div>${newSettings(o, false)}</div>
+    </div></div></div>
+    <details class="card" ${CF.ntAdvanced ? "open" : ""} ontoggle="CF.ntAdvanced=this.open"><summary class="card-h" style="cursor:pointer"><div class="grow"><h2>Advanced (optional)</h2><div class="sub">Risk of bias and the run settings. Leave them as they are: the agent drafts the risk-of-bias tool and its domains with the protocol, and the settings start at the values suggested for ${o.human_mode === "agent_only" ? "an agent-only" : "a human-in-the-loop"} review. All of it can be changed later.</div></div></summary><div class="card-b">
+      <h3 style="margin:0 0 4px">Risk of bias</h3><div class="hint" style="margin-bottom:10px">How the trustworthiness of each included study is judged. Leave both empty and the agent chooses a tool that fits the study designs your criteria admit and writes its domains; you approve or change them with the criteria on the Protocol page.</div>
+      <div class="form">
+      <label>Risk-of-bias tool</label><div><input style="width:100%;max-width:360px" placeholder="empty: the agent chooses" value="${esc(o.rob_tool_name)}" oninput="setNf('rob_tool_name',this.value)">
+        <div class="hint">A name, not a choice from a list: the agent does not read it, it labels the assessment in the report. Named here without domains, the agent writes that tool's domains (e.g. RoB 2, ROBINS-I, Newcastle-Ottawa, QUADAS-2, or your own).</div></div>
+      <label>Its domains</label><div><textarea class="mono" rows="5" placeholder="empty: the agent writes them with the protocol" oninput="setNf('rob_domains',this.value)">${esc(o.rob_domains)}</textarea>
+        <div class="hint">The assessment itself: one line per question every study is judged on, <code>name: what to check</code>, e.g. <code>missing_outcome_data: Were outcomes available for nearly all participants?</code> The agent judges each domain low, some concerns, high or unclear, citing the sentences behind it. Written here, they are fixed in the topic file instead of drafted with the protocol.</div></div>
+      </div>${newSettings(o, false)}</div></details>
     <div class="card-f"><button class="btn primary lg" onclick="createConfig(this)">${ic("check","sm")} Create review</button><span id="nf-path" class="hint grow"></span><span id="nf-msg" class="msg"></span></div></div>`;
   } else {
     const o = CF.nr, topics = CF.L.topics.filter(t => !t.template);

@@ -594,6 +594,9 @@ class App:
             domains = clean(b.get("domains"), False) if b.get("domains") is not None else None
         except ValueError as e:
             return {"ok": False, "message": str(e)}
+        from ..stages.rob import definition
+        if domains is not None and definition(self.ctx())["source"] != "topic":
+            return {"ok": False, "message": "this review's quality domains are kept in its protocol: change them on the Protocol page"}
         target = None
         for path in self._config_files():
             try:
@@ -908,8 +911,11 @@ class App:
             ctx = self.ctx()
             from ..pipeline import STAGES, search_waits
             if search_waits(ctx.cfg, ctx.store) and STAGES.index(until) >= STAGES.index("search"):
-                out["waits"] = ("The search waits for a confirmed query (pipeline.confirm_search): confirm one under "
-                                "Search strategy on the Search page. Until then a run stops before the search.")
+                drafted = bool(state.strategy(ctx.store)["variants"])
+                out["waits"] = ("The search runs only with a query you confirm (pipeline.confirm_search). "
+                                + ("Confirm one under Search strategy on the Search page first; until then a run stops before the search."
+                                   if drafted else "This run drafts the agent's query and five alternatives with their PubMed "
+                                   "counts and stops there: confirm one on the Search page, then run again."))
             calls = remaining_calls(ctx, None, until)
             est = estimate_stages(calls, self.cfg, history(self.run_dir.parent), _sizes(self.ctx()))
             per: dict[str, float] = {}

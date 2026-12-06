@@ -53,7 +53,12 @@ def mock_fn(messages, mode):
                                         {"id": "I2", "type": "inclusion", "text": "human data", "stage": "title_abstract"},
                                         {"id": "I3", "type": "inclusion", "text": "PK data", "stage": "title_abstract"},
                                         {"id": "P1", "type": "practical", "text": "full text in English", "stage": "full_text"}],
-                           "key_concepts": [{"term": "emicizumab", "kind": "drug"}]})
+                           "key_concepts": [{"term": "emicizumab", "kind": "drug"}],
+                           **({"risk_of_bias": {"tool": "RoB 2" if "chose the tool: RoB 2" in u else "Custom: PK studies",
+                                                "domains": [{"name": "Selection of Participants", "description": "Were participants selected without bias?"},
+                                                            {"name": "missing_outcome_data", "description": "Were PK outcomes available for nearly all participants?"},
+                                                            {"name": "bad", "description": ""}]}}
+                              if '"risk_of_bias"' in u else {})})
     if name == "SEARCH_QUERY":
         return json.dumps({"concept_blocks": [], "query": "emicizumab[tiab]", "rationale": "mock"})
     if name == "SCREEN":
@@ -180,6 +185,10 @@ def mock_fn(messages, mode):
                            "explanation": "mock verifier", "evidence": ["s1"]})
     if name == "PLAN_REVISE":
         cur = _json_after(u, "CURRENT PROTOCOL (JSON):")
+        if "risk-of-bias" in u.split("REQUEST FROM THE REVIEW TEAM:", 1)[1].split("\n", 1)[0]:
+            cur["risk_of_bias"] = {"tool": "ROBINS-I", "domains": [{"name": "confounding", "description": "Was confounding controlled?"},
+                                                                   {"name": "missing_outcome_data", "description": "Were PK outcomes available for nearly all participants?"}]}
+            return json.dumps({"protocol": cur, "explanation": "ROBINS-I fits non-randomised PK studies", "changed_ids": []})
         for c in cur.get("criteria", []):
             if c["id"] == "I2":
                 c["text"] = c["text"] + " (widened as asked)"

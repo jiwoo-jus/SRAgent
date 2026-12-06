@@ -1989,8 +1989,8 @@ def test_provider_specific_options_are_not_inherited_across_providers():
 
 def test_search_strategy_is_chosen_with_the_review_team(tmp_path, monkeypatch):
     """Before the search runs, the team sees the agent's query and five alternatives with PubMed counts, asks for a
-    change in plain words, counts any query, and confirms the one to run; with confirm_search the search waits for it
-    and then runs the confirmed query instead of the agent's."""
+    change in plain words, counts any query, and confirms the one to run; with confirm_search the first run drafts the
+    agent's query and the alternatives and stops, and the next one runs the confirmed query instead of the agent's."""
     from sragent import pipeline, todos
     from sragent.sources import pubmed
     from sragent.stages import search
@@ -1998,13 +1998,18 @@ def test_search_strategy_is_chosen_with_the_review_team(tmp_path, monkeypatch):
     monkeypatch.setattr(pubmed, "esearch", lambda term, retmax=500, mindate=None, maxdate=None:
                         counts.__setitem__(term, len(term) * 10) or {"count": len(term) * 10, "pmids": [], "translation": term})
     ctx = make_ctx(tmp_path, extra_cfg={"pipeline": {"fulltext": False, "validate_terms": False, "citation_chasing": False, "confirm_search": True}})
-    pipeline.run(ctx)                                            # stops before the search: no confirmed query yet
+    from sragent.estimate import remaining_calls
+    first = remaining_calls(ctx, None, "report")
+    assert first["plan"] == 1 and first["search"] == 2 and sum(first.values()) == 3   # the protocol, the queries to choose from
+    pipeline.run(ctx)                                            # drafts the queries and stops before the search
     st = ctx.store
     assert st.get("protocol") and st.get("search") is None
-    from sragent.estimate import remaining_calls
     assert pipeline.search_waits(ctx.cfg, st) and not sum(remaining_calls(ctx, None, "report").values())   # a run now stops: nothing to pay
     t = next(x for x in todos.build(ctx) if x["kind"] == "search")
-    assert t["required"] and not t["variants"]
+    assert t["required"] and len(t["variants"]) == 6 and t["variants"][0]["id"] == "V0"
+    n_calls = len((ctx.run_dir / "usage.jsonl").read_text().splitlines())
+    pipeline.run(ctx)                                            # still waiting: nothing drafted again
+    assert len((ctx.run_dir / "usage.jsonl").read_text().splitlines()) == n_calls
     assert "Choose the search strategy" in todos.next_action(ctx, todos.build(ctx), False, 0)["text"] or True
     protocol = st.get("protocol")["data"]
     with ctx.at("search"):
@@ -2055,6 +2060,68 @@ def test_a_protocol_revision_from_the_page_does_not_hold_the_interface(tmp_path)
     assert len((ctx.run_dir / "usage.jsonl").read_text().splitlines()) == calls     # no model call in the request
     assert "todos" in app.state()
     assert app.op({"name": "nope"})["ok"] is False
+
+def test_risk_of_bias_drafted_with_the_protocol(tmp_path):
+    """Without domains in the topic file, the agent drafts the risk-of-bias tool and domains with the protocol (the
+    tool the topic names, if it names one). The review team changes them on the Protocol page by hand or by asking the
+    agent: the approval stays, no screening decision goes out of date, and the assessments made with other domains are
+    brought up to date. Domains written in the topic file are the review's: the protocol then has none of its own and
+    a change of them on the Protocol page is refused."""
+    import pytest
+    from sragent import engine, graph, ops, pipeline, prompts, state, todos
+    from sragent.stages import planning, rob
+    ctx = make_ctx(tmp_path, extra_cfg={"topic": {"rob_domains": [], "rob_tool_name": ""}})
+    seen, orig = [], ctx.hub.mock_fn
+    ctx.hub.mock_fn = lambda msgs, mode: seen.append(msgs[-1]["content"]) or orig(msgs, mode)
+    ctx.hub._clients.clear()
+    pipeline.run(ctx)
+    st = ctx.store
+    assert str(prompts.PLAN_ROB_CHOOSE) in next(u for u in seen if u.startswith("Draft a review protocol"))
+    d = rob.definition(ctx)                     # the model's draft, cleaned: names normalised, a domain without a description dropped
+    assert d["source"] == "protocol" and d["tool"] == "Custom: PK studies"
+    assert [x["name"] for x in d["domains"]] == ["selection_of_participants", "missing_outcome_data"]
+    n = st.get("rob:1001")
+    assert n["data"]["tool"] == "Custom: PK studies" and "protocol" in n["depends_on"] and not graph.edge_problems(n)
+    assert {x["domain"] for x in n["data"]["domains"]} == {"selection_of_participants", "missing_outcome_data"}
+    card = next(t for t in todos.build(ctx) if t["kind"] == "protocol")
+    assert card["rob"]["source"] == "protocol" and len(card["rob"]["domains"]) == 2
+    assert next(t for t in todos.build(ctx) if t["kind"] == "fields")["rob_source"] == "protocol"
+    state.approve(st, "ok")
+    assert graph.stale(st) == {}
+
+    with pytest.raises(ValueError, match="needs a description"):
+        planning.edit_rob(ctx, "RoB 2", [{"name": "randomisation_process", "description": ""}])
+    r = ops.run(ctx, "protocol.edit_rob", {"tool": "RoB 2", "domains": d["domains"] + [
+        {"name": "randomisation_process", "description": "Was the allocation sequence random and concealed?"}]})
+    assert r["ok"] and r["changed"]["risk_of_bias"] and not r["changed"]["changed"]
+    assert state.approval(st) is not None                       # nothing is screened on the risk of bias
+    stale = graph.stale(st)
+    assert stale and {st.get(k)["type"] for k in stale} <= {"rob", "synthesis", "report"} and "rob:1001" in stale
+    assert all(i["action"] == "recompute" for i in engine.plan(ctx)["items"] if i["type"] == "rob")
+    engine.execute(ctx, {"id": "t", "changes": []}, tag="t", render=False)
+    rb = st.get("rob:1001")["data"]
+    assert rb["tool"] == "RoB 2" and "randomisation_process" in {x["domain"] for x in rb["domains"]}
+
+    r = ops.run(ctx, "protocol.revise", {"instruction": "use ROBINS-I: these are not trials (risk-of-bias)"})
+    assert r["ok"] and rob.definition(ctx)["tool"] == "ROBINS-I" and st.meta["protocol_revisions"][-1]["changed"]["risk_of_bias"]
+    engine.execute(ctx, {"id": "t", "changes": []}, tag="t", render=False)
+    assert {x["domain"] for x in st.get("rob:1001")["data"]["domains"]} == {"confounding", "missing_outcome_data"}
+    planning.edit_criteria(ctx, [NEW_E9])                       # a criterion edit does not reach the assessments
+    assert not [k for k in graph.stale(st) if k.startswith("rob:")]
+
+    (tmp_path / "named").mkdir()
+    (tmp_path / "topic").mkdir()
+    named = make_ctx(tmp_path / "named", extra_cfg={"topic": {"rob_domains": [], "rob_tool_name": "RoB 2"}})
+    pipeline.run(named, until="protocol")
+    assert rob.definition(named)["tool"] == "RoB 2"
+
+    topic = make_ctx(tmp_path / "topic")                        # the benchmark topic writes its domains
+    pipeline.run(topic, until="protocol")
+    assert "risk_of_bias" not in topic.store.get("protocol")["data"] and rob.definition(topic)["source"] == "topic"
+    assert planning.rob_request(topic) == ""
+    with pytest.raises(ValueError, match="topic file"):
+        planning.edit_rob(topic, "RoB 2", [{"name": "x", "description": "y"}])
+
 
 def test_protocol_changed_with_the_review_team(tmp_path):
     """Before approval the team can ask the agent for a change in plain words (one call, applied, approval asked
@@ -3865,7 +3932,7 @@ def test_prompts_are_named_versioned_templates(tmp_path):
     ctx = make_ctx(tmp_path)
     pipeline.run(ctx, until="screen")
     rows = [json.loads(l) for l in (ctx.run_dir / "usage.jsonl").read_text().splitlines()]
-    assert {r.get("prompt") for r in rows} >= {"PLAN@1", "SEARCH_QUERY@1", "SCREEN@1"}
+    assert {r.get("prompt") for r in rows} >= {"PLAN@2", "SEARCH_QUERY@1", "SCREEN@1"}
 
 
 def _tool_mock(script):

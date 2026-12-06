@@ -40,7 +40,8 @@ TYPES: dict[str, dict] = {
     "screen":     {"depends": ["rec:<rid>", "protocol", "crit:*?", "cfg:screening_rules?"], "update": "assess"},
     "eligibility": {"depends": ["screen:<rid>", "ft:<rid>?", "protocol", "crit:*?", "cfg:fulltext_unclear?"], "update": "assess"},
     "extraction": {"depends": ["elig:<rid>", "ft:<rid>|rec:<rid>", "field:*?", "cfg:question"], "update": "recompute"},
-    "rob":        {"depends": ["ext:<rid>", "ft:<rid>|rec:<rid>", "dom:*?", "cfg:rob_tool"], "update": "recompute"},
+    # the domains are the topic's (dom:*, cfg:rob_tool) or the protocol's (rob.definition)
+    "rob":        {"depends": ["ext:<rid>", "ft:<rid>|rec:<rid>", "dom:*?", "cfg:rob_tool?", "protocol?"], "update": "recompute"},
     "synthesis":  {"depends": ["ext:*?", "rob:*?", "cfg:question", "cfg:meta_analysis?"], "update": "revise"},
     "report":     {"depends": ["syn:*?"], "update": "render"},
     # review state that lived in store.meta (state.py)
@@ -169,8 +170,13 @@ def _record_content(d: dict):
 
 def _protocol_content(d: dict):
     """The protocol as every reader without a pair of its own reads it: all of it but the names of its any_of
-    groups, which are labels for people (naming a group changes no criterion)."""
-    return {k: v for k, v in d.items() if k != "groups"}
+    groups, which are labels for people (naming a group changes no criterion), and its risk-of-bias tool and domains,
+    which only the risk-of-bias assessments read."""
+    return {k: v for k, v in d.items() if k not in ("groups", "risk_of_bias")}
+
+
+def _protocol_rob(d: dict):
+    return d.get("risk_of_bias")                                                  # rob.definition
 
 
 def _rob_ratings(d: dict):
@@ -190,6 +196,7 @@ READS = {
     ("pdf_request", "record"): _record_content,
     ("strategy", "protocol"): _protocol_for_search,
     ("rob", "extraction"): _extracted_values,
+    ("rob", "protocol"): _protocol_rob,
     ("synthesis", "extraction"): _extracted_with_quotes,
     ("synthesis", "rob"): _rob_ratings,
 }

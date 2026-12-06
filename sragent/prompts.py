@@ -80,7 +80,7 @@ SYSTEM_AGENT = (
 )
 
 # ----------------------------------------------------------------------------- planning
-PLAN = Prompt("PLAN", 1, """Draft a review protocol for the question below.
+PLAN = Prompt("PLAN", 2, """Draft a review protocol for the question below.
 
 QUESTION: {question}
 
@@ -118,7 +118,23 @@ Use "full_text" stage only for criteria that usually cannot be judged from an ab
 Requirements about document availability or access (e.g. "full text accessible", "abstract available",
 language of the publication) are type "practical": they are checked by the review team from
 metadata, not judged from the paper's content.
-key_concepts: the 2-6 core entities (generic drug names, diseases) used to build the search.""")
+key_concepts: the 2-6 core entities (generic drug names, diseases) used to build the search.
+{rob}""")
+
+# The risk-of-bias part of PLAN, asked for when the topic file writes no domains (planning.rob_request); not sent
+# on its own.
+PLAN_ROB = Prompt("PLAN_ROB", 1, """
+Also draft the risk-of-bias (study quality) assessment the review will use, and add it to the JSON:
+ "risk_of_bias": {{"tool": str, "domains": [{{"name": str, "description": str}}]}}
+{tool_rule}
+Domain names are short snake_case ids (e.g. missing_outcome_data). Each description is the question the assessor
+answers for that domain, written for this review's population, intervention and outcomes, so that a judgment of low,
+some concerns, high or unclear can be traced to sentences of a paper. Usually 4 to 7 domains.""")
+PLAN_ROB_CHOOSE = Prompt("PLAN_ROB_CHOOSE", 1, """Choose the established tool that fits the study designs the criteria admit (e.g. RoB 2 for randomised trials,
+ROBINS-I for non-randomised studies of interventions, Newcastle-Ottawa for cohort and case-control studies, QUADAS-2
+for diagnostic accuracy studies) and write its domains. When the designs are mixed or no established tool fits (for
+example laboratory or modelling studies), write a custom set and name it as one ("Custom: ...").""")
+PLAN_ROB_NAMED = Prompt("PLAN_ROB_NAMED", 1, """The review team chose the tool: {tool}. Write its domains.""")
 
 SEARCH_QUERY = Prompt("SEARCH_QUERY", 1, """Build a PubMed search strategy for this protocol.
 
@@ -136,7 +152,7 @@ Rules: one block per core concept, OR within a block, AND between blocks. Use [t
 appropriate, MeSH [mh]. Prefer sensitivity (recall) over precision: a systematic review must not
 miss eligible studies. Do not add design or language filters unless the protocol requires them.""")
 
-PLAN_REVISE = Prompt("PLAN_REVISE", 1, """Revise this review protocol as the review team asks.
+PLAN_REVISE = Prompt("PLAN_REVISE", 2, """Revise this review protocol as the review team asks.
 
 CURRENT PROTOCOL (JSON):
 {protocol}
@@ -147,8 +163,11 @@ Return JSON: {{"protocol": <the full protocol in exactly the same JSON schema>, 
 Rules: apply exactly what was asked and keep everything else as it is, including the ids and wording of criteria the
 request does not touch (a new criterion takes the next free id of its type: I5, E7, ...). Criteria stay atomic and
 checkable from a paper; alternatives share an "any_of" label rather than becoming separate criteria that must all
-hold. "explanation": one or two sentences on what changed and what it means for screening (recall or precision).
-If the request is unclear, return the protocol unchanged and ask one question in the explanation.""")
+hold. "risk_of_bias" (the tool and its domains, when the protocol has it): change it only when the request is about
+it, keeping the names of domains the request does not change; a domain's description is the question the assessor
+answers. "explanation": one or two sentences on what changed and what it means for screening (recall or precision)
+or for the risk-of-bias assessment. If the request is unclear, return the protocol unchanged and ask one question in
+the explanation.""")
 
 SEARCH_VARIANTS = Prompt("SEARCH_VARIANTS", 1, """Propose alternative PubMed search strategies for this protocol, so the review team can choose.
 

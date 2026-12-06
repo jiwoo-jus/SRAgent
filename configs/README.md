@@ -162,7 +162,7 @@ The web interface's Settings page edits this section (a table of stages and role
 |---|---|---|---|
 | `pipeline.human_mode` | `human_in_the_loop` | `human_in_the_loop`, `agent_only` | **Fixed once the review has started.** human_in_the_loop: people approve the protocol, decide unclear records and confirm or correct the agent's work; agent_only: people only supply the full texts the agent asks for. In agent-only mode judgment actions are refused. Every human input is logged in provenance.jsonl. |
 | `pipeline.fulltext_unclear` | `await` | `await`, `include`, `exclude` | **Fixed once the review has started.** await: a person decides; include: included and flagged; exclude: excluded. With human_mode agent_only it must be include or exclude: no person decides. |
-| `pipeline.confirm_search` | `false` | `true`, `false` | The search runs only with a query the review team confirmed on the Search page; off: the agent's query runs. The Search page shows the agent's query and five alternatives with their PubMed counts; changes can be asked in plain words, and any query can be counted. |
+| `pipeline.confirm_search` | `false` | `true`, `false` | The search runs only with a query the review team confirmed on the Search page; off: the agent's query runs. The first run that reaches the search drafts the agent's query and five alternatives with their PubMed counts and stops; on the Search page changes can be asked in plain words, any query can be counted, and one is confirmed. The next run searches with it. |
 | `pipeline.wait_for_pdfs` | `false` | `true`, `false` | The first synthesis is written only once every requested full text is supplied or declared not obtainable. The run stops before the synthesis and lists what is missing (needed_pdfs.csv); `sragent run` continues when the list is settled. A synthesis that exists is never held back; later PDFs still reach it through the update engine. |
 
 **Second readings and checks** (`pipeline`)
@@ -308,7 +308,7 @@ When the two agents agree, the decision stands. When the verifier decides a reco
 | `records.source` | `synergy` = benchmark with known answers (with `synergy_key`, `data_dir`); `pubmed` (with `pubmed_retmax`, `maxdate`) or `file` (with `file`, a JSONL path) = real review |
 | `records.maxdate` | search end date, also used for citation chasing |
 | `extraction_fields` | `{name, description, kind}`; `kind: drug` or `disease` turns on database term checks. `kind: rows` with `columns` extracts one row per result for a quantitative synthesis (below) |
-| `rob_tool_name`, `rob_domains` | quality tool name and domains `{name, description}` |
+| `rob_tool_name`, `rob_domains` | optional: the risk-of-bias tool and its domains `{name, description}` (each description the question the assessor answers). Without `rob_domains` the agent drafts them with the protocol, the tool named in `rob_tool_name` if any, and the team approves or changes them on the Protocol page; written here, they are the review's and fixed like the rest of the topic. The tool name is a label for the report; the agent judges the domains |
 | `protocol_file` | optional fixed protocol YAML instead of LLM planning |
 
 **Rows items (`kind: rows`), for a meta-analysis.** An ordinary item is one short text per study. A rows item is a table: one row per result (outcome × comparison × dose × time point), each row with its own cited sentences.

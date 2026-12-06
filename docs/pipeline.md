@@ -38,7 +38,7 @@ Feedback and the revisions it starts have model cells of their own (`models.feed
 
 ```mermaid
 flowchart TD
-  Q[question + eligibility text] --> P[1 protocol: PICO, atomic criteria, key concepts]
+  Q[question + eligibility text] --> P[1 protocol: PICO, atomic criteria, key concepts, risk-of-bias domains]
   P -->|person approves or edits| S[2 search: PubMed query, records, duplicates removed]
   S --> R{screening rules}
   R -->|excluded by rule| X1[excluded, with the rule]
@@ -96,7 +96,7 @@ requests (`pdf:<rid>`), the last application of the screening rules, and what ea
 | `ft:<rid>` | `rec` | retrieval |
 | `elig:<rid>` | `screen`, `ft`, `protocol`, `crit:*`, `cfg:fulltext_unclear` | re-assessing changed criteria; screening again on a new text |
 | `ext:<rid>` | `elig` (or `screen`), `ft` or `rec`, `field:*`, `cfg:question` | extracting again (a person's edited values are kept) |
-| `rob:<rid>` | `ext`, `ft` or `rec`, `dom:*`, `cfg:rob_tool` | assessing again (a confirmed assessment is kept) |
+| `rob:<rid>` | `ext`, `ft` or `rec`, and the domains: `dom:*` and `cfg:rob_tool` (written in the topic file) or `protocol` (drafted with it) | assessing again (a confirmed assessment is kept) |
 | `syn:S<k>` | `ext` and `rob` of the cited studies, `cfg:question`, `cfg:meta_analysis` | by rule (a pooled statement) or a revision (the others) |
 | `report` | the active statements | rendering |
 
@@ -111,9 +111,11 @@ reads** changed since that version (`graph.READS`):
 | risk of bias ← extraction | the values and the rows (not their located sentences) |
 | synthesis ← extraction | the values, quotes and rows |
 | synthesis ← risk of bias | the overall rating and each domain's judgment (not a confirmation) |
-| every other reader ← protocol | everything but the names of criterion groups |
+| risk of bias ← protocol | the risk-of-bias tool and domains |
+| every other reader ← protocol | everything but the names of criterion groups and the risk-of-bias part |
 
-So editing a criterion's wording leaves the search current, naming a criterion group changes nothing, and confirming
+So editing a criterion's wording leaves the search and the risk of bias current, changing a risk-of-bias domain
+leaves every screening decision current, naming a criterion group changes nothing, and confirming
 a risk-of-bias draft without changing a rating leaves the statements current. `sragent status` counts what is out of
 date; `graph.stale_reasons` says why.
 
@@ -138,8 +140,11 @@ change it, and what makes its outputs out of date.
 
 ### 3.1 Protocol (`stages/planning.py`)
 
-- **Reads:** the topic's question and eligibility text.
-- **Does:** one call to the protocol writer (`PLAN`) turns them into PICO, atomic criteria and key concepts. Each
+- **Reads:** the topic's question and eligibility text, and the risk-of-bias tool it names, if any.
+- **Does:** one call to the protocol writer (`PLAN`) turns them into PICO, atomic criteria and key concepts, and,
+  when the topic file writes no `rob_domains`, the risk-of-bias tool and its domains (`PLAN_ROB`): the tool the topic
+  names, or one the agent chooses for the study designs the criteria admit (RoB 2, ROBINS-I, Newcastle-Ottawa,
+  QUADAS-2, or a custom set), each domain written as the question the assessor answers. Each
   criterion has a type (`inclusion`, `exclusion`, `practical`) and a stage (`title_abstract` or `full_text`).
   Inclusion criteria that are alternatives share an `any_of` label and may have a group name (a label for people).
   Practical criteria (access, language) are left to people. Drug and disease key concepts are looked up in RxNorm,
@@ -149,6 +154,10 @@ change it, and what makes its outputs out of date.
   `PLAN_REVISE`), or edits criteria in place (`protocol.edit_criteria`, no model call). A hand edit of
   `protocol.yaml` is applied only by `protocol.import_file` (`sragent rescreen`); a run stops and asks for it.
   Every change is recorded as the team's judgment and asks for approval again; it is refused in agent-only mode.
+  The risk-of-bias tool and domains are approved with the criteria and changed on the same card, by hand
+  (`protocol.edit_rob`, no model call) or by asking the agent; nothing is screened on them, so such a change keeps
+  the approval and re-derives no decision. Domains written in the topic file are the review's instead: the protocol
+  then has none, and they are changed in the topic file (Data extraction, Data items and quality domains).
 - **After a change:** rule-only decisions are re-derived at once (free). Screening decisions are re-assessed on the
   criteria that changed only, by the next run or "Update now". `pipeline.reassess_excluded` decides whether
   excluded records are re-assessed too: `all` (every one) or `needed` (only those that some answer on the changed
@@ -168,7 +177,9 @@ change it, and what makes its outputs out of date.
 - **A person:** on the Search page before the search runs, sees the agent's query and five alternatives with their
   PubMed counts (`SEARCH_VARIANTS`), asks for changes in plain words (`SEARCH_REFINE`), works one out with the agent
   trying queries on PubMed (`SEARCH_SESSION`, tools `pubmed_count` and `pubmed_sample`), counts any query, and
-  confirms one. With `pipeline.confirm_search` the run waits for that confirmation.
+  confirms one. With `pipeline.confirm_search` the run waits for that confirmation: the first run that reaches the
+  search drafts the agent's query and the five alternatives (two calls) and stops; the next run after a query is
+  confirmed searches with it.
 - **Settings:** `records.pubmed_retmax`, `records.maxdate`; `pipeline.max_records` samples a benchmark (every known
   answer kept; refused for real reviews).
 - **After a change:** a new search is a person's call and needs a new run folder; the search is never redone in place.
@@ -307,7 +318,7 @@ whole route above: rules, title/abstract, full text. A record found this way car
 
 ### 3.8 Risk of bias (`stages/rob.py`)
 
-- **Reads:** the paper, the domains of the topic's tool and the extracted values.
+- **Reads:** the paper, the domains (the topic file's, or the protocol's: `rob.definition`) and the extracted values.
 - **Does** (`ROB`): a judgment per domain (`low`, `some_concerns`, `high`, `unclear`) with a rationale and sentences,
   an overall rating, and the agent's own doubts. A draft has a reason for a second look when the agent doubted a
   domain, when a low or high judgment cites no sentence, or when the overall rating is milder than a domain.
@@ -540,7 +551,7 @@ Every prompt is a named, versioned template in `prompts.py` (41). A template dec
 
 | Prompt | Sees |
 |---|---|
-| `PLAN` | the question and the eligibility text |
+| `PLAN` | the question, the eligibility text and, without domains in the topic file, the tool it names |
 | `SEARCH_*` | the question, PICO and key concepts with validated synonyms; the current query and its count; your instruction |
 | `SCREEN` | the stage's criteria, the synonyms, the record (title/abstract) or the packed full text |
 | `SCREEN_VERIFY_BLIND` | the same as the screener, not its answer (the default) |
@@ -568,7 +579,7 @@ Every prompt is a named, versioned template in `prompts.py` (41). A template dec
 
 **Your own text that enters prompts:** the eligibility text, instructions for the protocol and the search, a re-run
 note (only to that step's writer), feedback and comments sent to the agent, supplied PDFs and supplements, and the
-item and domain descriptions of the topic file. A study read only from its abstract is marked "(abstract only)" in
+item and domain descriptions of the topic file, and the risk-of-bias domains as the team approved or changed them. A study read only from its abstract is marked "(abstract only)" in
 what the synthesis writer and check read.
 
 ### 5.3 Tools a model may call (`tools.py`)

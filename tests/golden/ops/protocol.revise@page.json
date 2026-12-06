@@ -38,7 +38,8 @@
    ],
    "groups": false,
    "question": false,
-   "removed": []
+   "removed": [],
+   "risk_of_bias": false
   },
   "decisions_changed": 0,
   "explanation": "I2 widened",

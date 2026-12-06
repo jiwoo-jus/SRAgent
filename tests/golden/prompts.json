@@ -80,12 +80,24 @@
   "fingerprint": "c754b64170a513a0"
  },
  "PLAN": {
-  "version": 1,
-  "fingerprint": "401e91ee2c87ec5a"
+  "version": 2,
+  "fingerprint": "798178634daf78c1"
  },
  "PLAN_REVISE": {
+  "version": 2,
+  "fingerprint": "89a42ee749373b06"
+ },
+ "PLAN_ROB": {
   "version": 1,
-  "fingerprint": "73bc9676257f0cd4"
+  "fingerprint": "d7b2943c2bad4905"
+ },
+ "PLAN_ROB_CHOOSE": {
+  "version": 1,
+  "fingerprint": "aa55fb7a91eb3708"
+ },
+ "PLAN_ROB_NAMED": {
+  "version": 1,
+  "fingerprint": "e47ccac3c7bb077f"
  },
  "REPAIR": {
   "version": 1,
@@ -152,15 +164,15 @@
   "fingerprint": "859f0bd00f3a707c"
  },
  "SYNTH_REPAIR": {
-  "version": 1,
-  "fingerprint": "97179996b71b0aa0"
+  "version": 2,
+  "fingerprint": "4a8ba99d1ad6cd0f"
  },
  "SYNTH_UNPOOLED": {
   "version": 1,
   "fingerprint": "e8bd4f3e0d4bc073"
  },
  "SYNTH_VERIFY": {
-  "version": 1,
-  "fingerprint": "4656276c0dfabb2d"
+  "version": 2,
+  "fingerprint": "66232bd2576fc302"
  }
 }

@@ -101,6 +101,12 @@ def test_model_catalog(tmp_path):
         assert w["model"] == "claude-haiku-5-5" and w["reasoning_effort"] == "medium"
         assert w["pricing"]["input_per_m"] == 0.1 and res["check"]["ok"]
         assert c["pipeline"]["fulltext_unclear"] == "await"     # human in the loop: a person decides unclear records
+        assert "rob_domains" not in c["topic"] and "rob_tool_name" not in c["topic"]   # drafted with the protocol
+        res3 = lib.new_topic({"key": "rob_t", "question": "Q?", "seed_eligibility": "Include X.", "agent_model": "claude-haiku-5-5",
+                              "rob_tool_name": "RoB 2", "rob_domains": "missing_outcome_data: Were outcomes available?"})
+        c3 = load_config(tmp_path / res3["path"])
+        assert c3["topic"]["rob_tool_name"] == "RoB 2" and c3["topic"]["rob_domains"] == [
+            {"name": "missing_outcome_data", "description": "Were outcomes available?"}]
         res2 = lib.new_run({"topic_path": "configs/review/new_t/topic.yaml", "name": "ao", "agent_model": "claude-haiku-5-5",
                             "human_mode": "agent_only", "fulltext_unclear": "exclude"})
         assert load_config(tmp_path / res2["path"])["pipeline"]["fulltext_unclear"] == "exclude"

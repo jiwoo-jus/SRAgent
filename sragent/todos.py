@@ -55,6 +55,14 @@ def _screener_before_verify(st, rid: str) -> str:
     return "?"
 
 
+def rob_view(ctx: Ctx) -> dict:
+    """The risk-of-bias tool and domains as the pages show them, and where they are kept (rob.definition)."""
+    from .stages.rob import definition
+    d = definition(ctx)
+    return {"tool": d["tool"], "source": d["source"],
+            "domains": [{k: x.get(k) for k in ("name", "description") if x.get(k)} for x in d["domains"]]}
+
+
 def build(ctx: Ctx) -> list[dict]:
     from . import provenance
     st = ctx.store
@@ -73,13 +81,16 @@ def build(ctx: Ctx) -> list[dict]:
             "id": "protocol", "step": "protocol", "kind": "protocol", "priority": 0,
             "approved": approved, "optional": approved,
             "title": "Approve the review protocol" if not approved else "Protocol (approved)",
-            "question": "Do these eligibility criteria match what you want to review?" if not approved else
+            "question": ("Do these eligibility criteria and risk-of-bias domains match what you want to review?"
+                         if rob_view(ctx)["source"] == "protocol" else
+                         "Do these eligibility criteria match what you want to review?") if not approved else
                         "The criteria the review follows. Change them here if needed: dependent decisions are then updated.",
             "context": [f"{c['id']} ({c['type']}, {c.get('stage', '')}): {c['text']}"
                         + (f" [any one of group {c['any_of']}{' (' + gname[str(c['any_of'])] + ')' if str(c['any_of']) in gname else ''} suffices]"
                            if c.get("any_of") else "") for c in crit.values()],
             "criteria": [{k: c.get(k) for k in ("id", "type", "text", "stage", "any_of") if c.get(k) is not None} for c in crit.values()],
             "groups": gname,
+            "rob": rob_view(ctx),
             "revisions": (st.meta.get("protocol_revisions") or [])[-5:],
             "options": [] if approved else [
                         {"value": "approve", "label": "Yes, approve"},
@@ -110,13 +121,13 @@ def build(ctx: Ctx) -> list[dict]:
     #    new items are then extracted for every included study by the update engine)
     tp = ctx.topic or {}
     inc_ids = st.included_ids()
+    rv = rob_view(ctx)
     todos.append({
         "id": "fields", "step": "extract", "kind": "fields", "priority": 9, "optional": True,
         "title": "Data items and quality domains",
         "question": "What the agent extracts from every included study, and the quality domains it judges.",
         "fields": [{k: f.get(k) for k in ("name", "kind", "description", "columns") if f.get(k)} for f in tp.get("extraction_fields") or []],
-        "domains": [{k: d.get(k) for k in ("name", "description") if d.get(k)} for d in tp.get("rob_domains") or []],
-        "tool": tp.get("rob_tool_name", ""), "n_included": len(inc_ids),
+        "domains": rv["domains"], "tool": rv["tool"], "rob_source": rv["source"], "n_included": len(inc_ids),
         "n_extracted": sum(1 for r in inc_ids if st.get(f"ext:{r}")),
         "options": [], "context": []})
 

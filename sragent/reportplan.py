@@ -395,7 +395,8 @@ def fig_rob_summary(D: Data, spec: dict) -> str:
     for r in D.results:
         if D.in_setting(r, spec.get("setting"), spec.get("tiers")):
             tier_of[r["rid"]].add(r["tier"])
-    doms = [d["name"] for d in D.ctx.topic.get("rob_domains") or []]
+    from .stages.rob import definition
+    doms = [d["name"] for d in definition(D.ctx)["domains"]]
     for rid in D.included:
         rob = st.get(f"rob:{rid}")
         if not rob or rob["status"] != "active" or (only and not (tier_of[rid] & only)):

@@ -105,7 +105,8 @@ def report_markdown(ctx: Ctx) -> str:
         vals = [n["data"]["fields"].get(f, {}).get("value", "NR").replace("|", "/").replace("\n", " ") for f in fields]
         L.append(f"| {rid} | " + " | ".join(vals) + " |")
     L += ["", "## Risk of bias (draft)", ""]
-    doms = [d["name"] for d in ctx.topic["rob_domains"]]
+    from .rob import definition
+    doms = [d["name"] for d in definition(ctx)["domains"]]
     L += ["| Study | " + " | ".join(doms) + " | Overall |", "|" + "---|" * (len(doms) + 2)]
     for rid in st.included_ids():
         n = st.get(f"rob:{rid}")
@@ -678,7 +679,9 @@ def report_html(ctx: Ctx) -> str:
     lab = _study_labels(st, order)
     sref = lambda rid: f"<a href='#ext:{_e(rid)}'>{_e(lab.get(rid, rid))}</a> {_cite([rid], num)}"
     fields = ctx.topic.get("extraction_fields") or []
-    doms = ctx.topic.get("rob_domains") or []
+    from .rob import definition
+    rob_def = definition(ctx)
+    doms = rob_def["domains"]
     mode = provenance.mode(ctx)
     f = _flow(ctx)
     t = time.localtime()
@@ -814,8 +817,9 @@ def report_html(ctx: Ctx) -> str:
     H.append(_table(f"<b>Table {tno()}.</b> Data items.", ["Item", "Definition"],
                     [[_e(_label(x["name"])), _e(x.get("description", ""))] for x in fields], cls=["nw", ""]))
     H.append(f"<h3>1.5 Study quality</h3><p class='prose'>Study quality was assessed with "
-             f"{_e(ctx.topic.get('rob_tool_name') or 'the domains below')}. Each domain was judged low, some concerns, high or unclear, with a "
-             "rationale and supporting sentences.</p>")
+             f"{_e(rob_def['tool'] or 'the domains below')}"
+             + (", its domains drafted by the agent with the protocol and agreed by the review team" if rob_def["source"] == "protocol" else "")
+             + ". Each domain was judged low, some concerns, high or unclear, with a rationale and supporting sentences.</p>")
     H.append(_table(f"<b>Table {tno()}.</b> Quality domains.", ["Domain", "", "Signalling question"],
                     [[f"D{i + 1}", _e(_label(d["name"])), _e(d.get("description", ""))] for i, d in enumerate(doms)], cls=["nw", "nw", ""]))
     from .. import meta as _meta

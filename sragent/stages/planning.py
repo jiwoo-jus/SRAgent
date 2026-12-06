@@ -1,4 +1,5 @@
-"""Stage 1: review planning -> protocol (PICO, atomic eligibility criteria, key concepts).
+"""Stage 1: review planning -> protocol (PICO, atomic eligibility criteria, key concepts and, unless the topic file
+writes them, the risk-of-bias tool and its domains).
 
 The stored protocol is the review's; <run_dir>/protocol.yaml is its export. A person changes it on the Protocol page
 (asking the agent, or Edit criteria), or edits the file and applies it with protocol.import_file (`sragent rescreen`);
@@ -31,9 +32,10 @@ def plan(ctx: Ctx) -> dict:
     else:
         seed = ctx.topic.get("seed_eligibility", "")
         seed_txt = f"SEED ELIGIBILITY TEXT (from the review team; stay faithful to it):\n{seed}" if seed else ""
-        protocol = ctx.writer.chat(ctx.msgs(prompts.PLAN.format(question=ctx.topic["question"], seed=seed_txt)),
-                                  tag="plan")
+        protocol = ctx.writer.chat(ctx.msgs(prompts.PLAN.format(question=ctx.topic["question"], seed=seed_txt,
+                                                               rob=rob_request(ctx))), tag="plan")
         ctx.log(f"[plan] drafted protocol with {len(protocol.get('criteria', []))} criteria")
+    _settle_rob(ctx, protocol)
 
     # validate key concepts in external databases (synonyms feed the search strategy)
     if ctx.cfg["pipeline"].get("validate_terms", True):
@@ -54,6 +56,36 @@ def plan(ctx: Ctx) -> dict:
     return protocol
 
 
+def rob_request(ctx: Ctx) -> str:
+    """The risk-of-bias part of the protocol draft: asked for when the topic file writes no domains (with the tool the
+    topic names, if it names one)."""
+    if any(isinstance(d, dict) and d.get("name") for d in ctx.topic.get("rob_domains") or []):
+        return ""
+    tool = str(ctx.topic.get("rob_tool_name") or "").strip()
+    rule = prompts.PLAN_ROB_NAMED.format(tool=tool) if tool else str(prompts.PLAN_ROB_CHOOSE)
+    return str(prompts.PLAN_ROB.format(tool_rule=rule))
+
+
+def _settle_rob(ctx: Ctx, protocol: dict, log: bool = True) -> None:
+    """The protocol's risk-of-bias part, cleaned (rob.clean_definition). Domains written in the topic file are the
+    review's, so the protocol then has none of its own."""
+    from .rob import clean_definition
+    if not rob_request(ctx):
+        if protocol.pop("risk_of_bias", None) and log:
+            ctx.log("[plan] risk of bias: the topic file's domains are used (the protocol's are dropped)")
+        return
+    rb = clean_definition(protocol.get("risk_of_bias"))
+    if rb is None:
+        protocol.pop("risk_of_bias", None)
+        if log:
+            ctx.log("[plan] the protocol has no risk-of-bias domains: ask the agent for them on the Protocol page")
+        return
+    rb["tool"] = rb["tool"] or str(ctx.topic.get("rob_tool_name") or "").strip()
+    protocol["risk_of_bias"] = rb
+    if log:
+        ctx.log(f"[plan] risk of bias: {rb['tool'] or 'custom'}, {len(rb['domains'])} domains")
+
+
 def file_differs(ctx: Ctx) -> list[str] | None:
     """protocol.yaml edited by hand since it was exported: the criteria that differ (None when it matches)."""
     pfile = ctx.run_dir / "protocol.yaml"
@@ -64,7 +96,8 @@ def file_differs(ctx: Ctx) -> list[str] | None:
     if not _differs(stored, on_disk):
         return None
     ch = _changed_criteria(stored, on_disk)
-    return sorted(set(ch.get("added", []) + ch.get("removed", []) + ch.get("changed", []))) or ["(other fields)"]
+    return sorted(set(ch.get("added", []) + ch.get("removed", []) + ch.get("changed", []))) or \
+        (["(risk of bias)"] if ch["risk_of_bias"] else ["(other fields)"])
 
 
 def export_file(ctx: Ctx) -> None:
@@ -118,16 +151,20 @@ def apply_protocol(ctx: Ctx, protocol: dict, actor: str, reason: str, record: di
     st = ctx.store
     provenance.require_judgment_allowed(ctx, "changing the protocol")
     old = (st.get("protocol") or {}).get("data") or {}
+    _settle_rob(ctx, protocol, log=False)
     changed = _changed_criteria(old, protocol)
-    names_only = changed["groups"] and not _differs({**old, "groups": None}, {**protocol, "groups": None})
+    # group names are labels for people, and nothing is screened on the risk of bias: a change of only these keeps
+    # the approval and re-derives no decision
+    aside = lambda p: {**p, "groups": None, "risk_of_bias": None}
+    labels_only = (changed["groups"] or changed["risk_of_bias"]) and not _differs(aside(old), aside(protocol))
     approved = state.approval(st) is not None
     with open(ctx.run_dir / "protocol.yaml", "w") as f:
         yaml.safe_dump(protocol, f, sort_keys=False, allow_unicode=True)
     st.annotate("protocol", protocol, actor=actor, reason=reason)
-    if names_only and approved:     # a group's name is a label: the approval of the criteria still holds
+    if labels_only and approved:
         st.touch(state.APPROVAL)
     sync_criteria(st, protocol, actor=actor, reason=reason)
-    r = screening.rescreen_rule_only(ctx, protocol) if st.by_type("screen") else {"changed": 0}
+    r = screening.rescreen_rule_only(ctx, protocol) if st.by_type("screen") and not labels_only else {"changed": 0}
     st.meta.setdefault("protocol_revisions", []).append({"ts": time.strftime("%Y-%m-%d %H:%M"), "actor": actor,
                                                          "reason": reason, "changed": changed, **(record or {})})
     # a changed protocol is approved again: its approval node (state.approval) no longer matches its version
@@ -166,6 +203,24 @@ def apply_revision(ctx: Ctx, instruction: str, draft: dict) -> dict:
                        record={"instruction": instruction, "explanation": explanation})
     ctx.log(f"[plan] protocol revised as asked ({instruction[:80]}): {r['changed']}")
     return {"applied": True, "explanation": explanation, **r}
+
+
+def edit_rob(ctx: Ctx, tool: str, domains: list[dict], note: str = "") -> dict:
+    """A person's change of the protocol's risk-of-bias tool and domains (no model call). The approval stays and no
+    screening decision changes; the assessments made with other domains are then out of date."""
+    from .rob import clean_definition, definition
+    if definition(ctx)["source"] == "topic":
+        raise ValueError("this review's risk-of-bias domains are written in the topic file (topic.rob_domains): change "
+                         "them there, or under Data extraction, Data items and quality domains")
+    rb = clean_definition({"tool": tool, "domains": domains}, strict=True)
+    cur = (ctx.store.get("protocol") or {}).get("data") or {}
+    new = {**json.loads(json.dumps(cur)), "risk_of_bias": rb}
+    if not _differs(cur, new):
+        return {"applied": False, "changed": {}}
+    r = apply_protocol(ctx, new, actor="user", reason="risk of bias edited in the interface" + (f": {note[:100]}" if note else ""),
+                       record={"note": note} if note else None)
+    ctx.log(f"[plan] risk of bias edited by the review team: {rb['tool'] or 'custom'}, {len(rb['domains'])} domains")
+    return {"applied": True, **r}
 
 
 def edit_criteria(ctx: Ctx, criteria: list[dict], note: str = "", reassess_excluded: str = "",
@@ -216,7 +271,8 @@ def _changed_criteria(a: dict, b: dict) -> dict:
     cb = {c["id"]: c for c in b.get("criteria", [])}
     return {"added": sorted(set(cb) - set(ca)), "removed": sorted(set(ca) - set(cb)),
             "changed": sorted(k for k in ca if k in cb and ca[k] != cb[k]),
-            "question": a.get("question") != b.get("question"), "groups": group_names(a) != group_names(b)}
+            "question": a.get("question") != b.get("question"), "groups": group_names(a) != group_names(b),
+            "risk_of_bias": a.get("risk_of_bias") != b.get("risk_of_bias")}
 
 
 def criteria_text(protocol: dict, stage: str | None = None) -> str:

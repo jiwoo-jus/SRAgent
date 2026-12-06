@@ -611,10 +611,17 @@ class Library:
         fields = _parse_items(b.get("extraction_fields") or "", with_kind=True)
         L.append("  extraction_fields:         # kind: drug | disease turns on database term checks")
         L += [f"    - {{{_flow(f)}}}" for f in fields] or ["    - {name: outcomes, description: \"Main results with numbers and units.\"}"]
-        L.append(f"  rob_tool_name: {_q(b.get('rob_tool_name') or 'RoB 2')}")
+        # risk of bias: optional. Without domains the agent drafts the tool (the one named here, if any) and its domains
+        # with the protocol, and the review team approves or changes them on the Protocol page
+        tool = str(b.get("rob_tool_name") or "").strip()
         domains = _parse_items(b.get("rob_domains") or "", with_kind=False)
-        L.append("  rob_domains:")
-        L += [f"    - {{{_flow(d)}}}" for d in domains] or ["    - {name: overall, description: \"Overall risk of bias.\"}"]
+        if tool:
+            L.append(f"  rob_tool_name: {_q(tool)}")
+        if domains:
+            L.append("  rob_domains:")
+            L += [f"    - {{{_flow(d)}}}" for d in domains]
+        else:
+            L.append("  # rob_domains: none here, so the agent drafts them with the protocol (Protocol page)")
         run_name = self._name(b.get("run_name") or "run", "run file name")
         folder.mkdir(parents=True)
         tp = folder / "topic.yaml"

@@ -34,6 +34,15 @@ def edit_criteria(ctx, criteria: list[dict], note: str = "", reassess_excluded: 
     return {"message": msg, **r}
 
 
+@operation("protocol.edit_rob", "protocol", "human", reach=True)
+def edit_rob(ctx, tool: str, domains: list[dict], note: str = "") -> dict:
+    """Change the protocol's risk-of-bias tool and domains by hand (no model call). The approval stays; risk-of-bias
+    assessments made with other domains are brought up to date."""
+    from ..stages import planning
+    r = planning.edit_rob(ctx, tool, domains, note=note)
+    return {"message": "risk of bias saved" if r.get("applied") else "nothing changed", **r}
+
+
 @operation("protocol.revise", "protocol", "llm", reach=True)
 def revise(ctx, instruction: str) -> dict:
     """Ask the agent for a change in plain words (one call to the protocol stage's model)."""

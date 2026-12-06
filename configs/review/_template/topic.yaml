@@ -21,7 +21,9 @@ topic:
     - {name: intervention, kind: drug, description: "<Drug and regimen.>"}
     - {name: comparator, kind: drug, description: "<Comparator or control.>"}
     - {name: outcomes, description: "<Main results with numbers and units.>"}
-  rob_tool_name: "<Quality / risk-of-bias tool, e.g. RoB 2>"
-  rob_domains:
-    - {name: <domain_1>, description: "<What this domain checks.>"}
-    - {name: <domain_2>, description: "<What this domain checks.>"}
+  # Risk of bias, optional: without rob_domains the agent drafts the tool and its domains with the protocol, and you
+  # approve or change them on the Protocol page. Name a tool alone (rob_tool_name: RoB 2) to have the agent write
+  # that tool's domains, or write the domains here to fix them in this file:
+  # rob_tool_name: RoB 2
+  # rob_domains:
+  #   - {name: missing_outcome_data, description: "Were outcomes available for nearly all participants?"}

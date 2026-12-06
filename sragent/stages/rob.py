@@ -1,10 +1,14 @@
 """Stage 5: evidence-linked risk-of-bias drafts. A draft with a reason for a second look (the agent's own doubt, a
 judgment without a cited sentence, an overall milder than a domain) is settled by the verifier when
 pipeline.verify_rob is "flagged", and reaches a person only when neither settles it; the rest stay drafts a person
-may confirm."""
+may confirm.
+
+The tool and its domains come from the topic file when it writes them (topic.rob_domains), and otherwise from the
+protocol, where the agent drafts them with the criteria and the review team approves or changes them (definition)."""
 from __future__ import annotations
 
 import json
+import re
 
 from .. import prompts, schemas
 from ..context import Ctx
@@ -40,15 +44,14 @@ def rob_one(ctx: Ctx, rid: str) -> dict:
     names = {d.get("domain") for d in doms}
     doubts = [{"domain": str(x.get("domain")), "reason": str(x.get("reason") or "")[:300]}
               for x in out.get("doubts") or [] if isinstance(x, dict) and x.get("domain") in names]
-    data = {"rid": rid, "tool": ctx.topic.get("rob_tool_name", "custom"), "source_kind": kind,
+    data = {"rid": rid, "tool": definition(ctx)["tool"] or "custom", "source_kind": kind,
             "source_version": ftn["version"] if ftn else None,
             "domains": doms, "overall": out.get("overall", "unclear"), "doubts": doubts,
             "status_note": "DRAFT (agent)"}
     data["reasons"] = reasons_of(data)
     if data["reasons"] and _verify_wanted(ctx):
         _verify(ctx, rid, data, evidence, text, kind, src_node, ext_brief)
-    from ..graph import domain_deps
-    st.write(f"rob:{rid}", "rob", data, depends_on=[f"ext:{rid}", src_node] + domain_deps(ctx.cfg), evidence=evidence,
+    st.write(f"rob:{rid}", "rob", data, depends_on=[f"ext:{rid}", src_node] + definition_deps(ctx), evidence=evidence,
               reason="risk-of-bias draft" + (f"; {data['rob_verify']['outcome'].replace('_', ' ')}" if data.get("rob_verify") else ""))
     return data
 
@@ -88,8 +91,68 @@ def _verify_wanted(ctx: Ctx) -> bool:
     return (ctx.cfg["pipeline"].get("verify_rob") or "off") == "flagged"
 
 
+# --------------------------------------------------------------------------- the tool and its domains
+def definition(ctx: Ctx) -> dict:
+    """The risk-of-bias tool and domains the review uses: {tool, domains: [{name, description}], source}. source is
+    "topic" when the topic file writes the domains, "protocol" when they are the protocol's (drafted by the agent with
+    the criteria, changed by the review team on the Protocol page), None when neither has them yet."""
+    doms = [d for d in ctx.topic.get("rob_domains") or [] if isinstance(d, dict) and d.get("name")]
+    if doms:
+        return {"tool": str(ctx.topic.get("rob_tool_name") or ""), "domains": doms, "source": "topic"}
+    rb = ((ctx.store.get("protocol") or {}).get("data") or {}).get("risk_of_bias") or {}
+    if rb.get("domains"):
+        return {"tool": str(rb.get("tool") or ""), "domains": rb["domains"], "source": "protocol"}
+    return {"tool": str(ctx.topic.get("rob_tool_name") or ""), "domains": [], "source": None}
+
+
+def definition_deps(ctx: Ctx) -> list[str]:
+    """What an assessment depends on for its domains: the topic's settings nodes, or the protocol (whose risk-of-bias
+    part is all an assessment reads of it: graph.READS)."""
+    from ..graph import domain_deps
+    return domain_deps(ctx.cfg) if definition(ctx)["source"] == "topic" else ["protocol"]
+
+
+NAME_RE = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def clean_definition(x, strict: bool = False) -> dict | None:
+    """A risk-of-bias part as the protocol keeps it: {tool, domains: [{name, description}]} with snake_case names, each
+    once, and a description each. Lenient for a model's draft (names normalised, unusable domains dropped, None when
+    none is left); strict for a person's edit (ValueError saying what is wrong)."""
+    if not isinstance(x, dict):
+        if strict:
+            raise ValueError("risk of bias: a tool and a list of domains")
+        return None
+    out, seen = [], set()
+    for d in x.get("domains") or []:
+        if not isinstance(d, dict):
+            continue
+        raw, desc = str(d.get("name") or "").strip(), str(d.get("description") or "").strip()
+        name = raw if strict else re.sub(r"[^a-z0-9_]+", "_", raw.lower()).strip("_")
+        if strict:
+            if not NAME_RE.fullmatch(name):
+                raise ValueError(f"domain name '{raw}': letters, digits and _ only, starting with a letter")
+            if not desc:
+                raise ValueError(f"domain '{name}' needs a description (the question the assessor answers)")
+            if name in seen:
+                raise ValueError(f"domain '{name}' is listed twice")
+        if not NAME_RE.fullmatch(name) or not desc or name in seen:
+            continue
+        seen.add(name)
+        out.append({"name": name, "description": desc})
+    if not out:
+        if strict:
+            raise ValueError("at least one domain is needed")
+        return None
+    return {"tool": str(x.get("tool") or "").strip(), "domains": out}
+
+
 def _domains(ctx: Ctx) -> str:
-    return "\n".join(f"- {d['name']}: {d['description']}" for d in ctx.topic["rob_domains"])
+    doms = definition(ctx)["domains"]
+    if not doms:
+        raise ValueError("no risk-of-bias domains: ask the agent for them on the Protocol page, or write "
+                         "topic.rob_domains in the topic file")
+    return "\n".join(f"- {d['name']}: {d['description']}" for d in doms)
 
 
 def _ext_brief(st, rid: str) -> str:
