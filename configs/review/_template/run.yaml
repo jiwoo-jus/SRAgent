@@ -1,8 +1,8 @@
-# Review run template: <your_topic> · Gemini · all records · human in the loop.
+# Review run template: <your_topic> · one model for every stage · all records · human in the loop.
 # Copy the whole _template folder to configs/review/<your_topic>/ and fill in topic.yaml.
 #   sragent ui --config configs/review/<your_topic>/run.yaml
 # Outputs go to runs/review/<your_topic>/run/. Models are chosen below by name (configs/models.yaml);
-# for your own GPUs write provider: local and model: auto under llm_defaults (configs/README.md).
+# for your own GPUs write models: {default: {writer: {provider: local, model: auto}}} (configs/README.md).
 include:
   - topic.yaml
 llm_defaults:                # request settings every model uses
@@ -25,6 +25,10 @@ budget:                  # USD limits of this run folder: the total, and each st
 contact_email: ""          # recommended: needed for Unpaywall open-access full texts
 pipeline:
   human_mode: human_in_the_loop
+  confirm_search: true       # the search runs only with a query the team confirmed on the Search page
+  wait_for_pdfs: true        # the synthesis waits until every requested full text is supplied or declared not obtainable
+  verify_screening: pending  # a second agent reads the records the screener could not decide after their full text
+  verify_rob: flagged        # a second agent reads the risk-of-bias drafts that have a reason for a second look
 models:                      # models.<stage>.<role> over models.default; provider and price come from configs/models.yaml
   default: {writer: {model: gemini-3.8-flash, reasoning_effort: low}}
 eval:

@@ -1,6 +1,6 @@
 # Model catalog: facts about each model, written once and shared by every run file.
 # Prices checked on 2026-10-20 against each provider's pricing page; check them again before a paid run.
-# A run file chooses models by name (llm_defaults.model, roles.<role>.model, stage_models.<stage>.model);
+# A run file chooses models by name (models.default.<role>, models.<stage>.<role>, eval.models.<role>);
 # the provider and price below are filled in from here. Choices (reasoning effort, max_tokens,
 # concurrency, api_env, fallbacks) belong in the run file, not here.
 #
