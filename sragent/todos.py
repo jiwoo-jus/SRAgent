@@ -343,16 +343,10 @@ def build(ctx: Ctx) -> list[dict]:
 
     # -- out-of-date outputs
     from .sync import pending_changes
-    pc = pending_changes(ctx)
-    stale = pc.get("stale") or {}
+    stale = pending_changes(ctx)
     if st.by_type("extraction") and stale.get("n"):
-        lines = []
-        if pc["need_extract"]:
-            lines.append(f"Included but not yet extracted / assessed: {', '.join(pc['need_extract'])}")
-        if pc["new_for_synthesis"]:
-            lines.append(f"Included but not yet considered in the synthesis: {', '.join(pc['new_for_synthesis'])}")
-        if pc["excluded_but_cited"]:
-            lines.append(f"Excluded but still cited by the synthesis: {', '.join(pc['excluded_but_cited'])}")
+        work = [x for x in stale["lines"] if not any(f": {a}" in x for a in ("kept", "current", "render"))]
+        lines = work[:8] + ([f"... and {len(work) - 8} more"] if len(work) > 8 else [])
         lines.append("Planned: " + ", ".join(f"{k.replace(':', ' ')} ×{v}" for k, v in stale["summary"].items()))
         if stale.get("kept"):
             lines.append("Kept as you decided or edited them: " + ", ".join(stale["kept"][:8]))

@@ -254,7 +254,7 @@ def test_todos_answers_and_user_files(tmp_path):
     r = todos.apply(ctx, {"todo_id": "rob:1001", "option": "change", "extra": {"domain": "missing_data", "judgment": "high"}})
     assert r["ok"] and st.get("rob:1001")["data"]["overall"] == "high"
     pc = sync.pending_changes(ctx)
-    assert "1003" in pc["excluded_but_cited"] or not pc["has_synthesis"]
+    assert pc["n"] and any(x.startswith(("ext:1003", "rob:1003")) and ": retire" in x for x in pc["lines"])
     out = sync.sync_dependents(ctx)
     assert all("1003" not in x["data"]["cites"] for x in st.by_type("synthesis", active_only=True))
     assert st.get("ext:1003")["status"] == "excluded"
@@ -328,24 +328,23 @@ def test_ui_app_state_and_estimate(tmp_path):
     assert [x["key"] for x in s["steps"]] == ["protocol", "search", "screen", "retrieve", "eligibility", "snowball",
                                                "extract", "rob", "synthesis", "report", "feedback"] and s["todos"]
     assert [x["key"] for x in s["registry"]] == [x["key"] for x in s["steps"]][:10]   # the Overview is the registry
-    e = app.estimate({"action": "run", "until": "report", "agent": {"provider": "gemini", "model": "gemini-3.8-flash", "effort": "low"}})
-    assert e["total_usd"] == 0  # everything already done
+    assert app.run_estimate("synthesis.write", {})["calls"] == 0    # everything already done
+    e = app.run_estimate("extract.recompute", {"rid": "1001"}, {"provider": "gemini", "model": "gemini-3.8-flash", "effort": "low"})
+    assert e["known"] and e["calls"] == 3 and e["total_usd"] > 0     # one study's extraction and the revisions it may start
     m = app.models()
     flash = next(x for x in m["api"] if x["id"] == "gemini-3.8-flash")   # from the model catalog
     assert flash["input_per_m"] == 0.75 and flash["provider"] == "gemini"
     assert m["local"]["endpoints"] == 1 and m["local"]["models"] == ["auto"]
-    job = yaml.safe_load(app._write_job_config({"action": "rerun", "agent": {"provider": "local", "model": "auto"}}).read_text())
+    job = yaml.safe_load(app._write_job_config({"action": "op", "op": "extract.recompute", "agent": {"provider": "local", "model": "auto"}}).read_text())
     assert job["local"]["endpoints_file"] == str((tmp_path / "local_endpoints.yaml").resolve())
     assert job["job_model"]["provider"] == "local"     # a model picked for one re-run: this job's writers only
     with app.lock:                                     # the worker cannot take these jobs while the lock is held
-        app.submit({"action": "run", "until": "report", "agent": {"provider": "local", "model": "auto"}})
-        later = app.submit({"action": "rerun", "rid": "1001", "step": "extract"})   # no model picked for this job
+        app.submit({"action": "op", "op": "extract.recompute", "args": {"rid": "1001"}, "agent": {"provider": "local", "model": "auto"}})
+        later = app.submit({"action": "op", "op": "extract.run", "args": {}})   # no model picked for this job
         app.queue.clear()
-    assert "agent" not in later                        # the last Run-page model does not carry over
+    assert "agent" not in later                        # a model picked for one job does not carry over
     assert "budget" not in yaml.safe_load(app._write_job_config(later).read_text())   # no cap of its own: the run file's
-    assert "job_model" not in yaml.safe_load(app._write_job_config(later).read_text())
-    job = yaml.safe_load(app._write_job_config({"action": "run", "agent": {"provider": "local", "model": "auto"}}).read_text())
-    assert "job_model" not in job                      # pipeline jobs follow models.<stage>.<role>
+    assert "job_model" not in yaml.safe_load(app._write_job_config(later).read_text())   # each stage's models
     r = app.op({"name": "protocol.approve", "args": {}})
     assert r["ok"]
 
@@ -1020,10 +1019,6 @@ def test_store_save_is_atomic_and_flag_ids_are_unique(tmp_path, monkeypatch):
     assert len(set(ids)) == 400
     st.nodes["rec:1"]["flags"] = []
     assert st.flag("rec:1", "y")["id"] not in ids
-    old = ReviewStore.load(tmp_path / "store.json")             # a store from before the counter existed
-    old.meta.pop("flag_seq", None)
-    old.nodes["rec:1"]["flags"] = [{"id": "F7", "text": "z", "status": "open", "actor": "agent", "source": "t", "ts": 0}]
-    assert old.flag("rec:1", "w")["id"] == "F8"
 
 
 def test_llm_refusal_is_paid_once_and_cache_failures_do_not_cost_a_call(tmp_path, monkeypatch):

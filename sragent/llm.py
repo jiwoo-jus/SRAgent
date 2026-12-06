@@ -3,7 +3,7 @@
 Providers:
   * openai    : api.openai.com (Chat Completions)
   * gemini    : Google's OpenAI-compatible endpoint
-  * anthropic : Claude through the Anthropic SDK (Messages API); messages are written in the
+  * anthropic : the Anthropic SDK (Messages API); messages are written in the
                 Chat Completions format everywhere else and converted here
   * local     : reloadable vLLM endpoints, optionally reached through SSH tunnels (local.py)
   * mock      : deterministic in-process stub for offline tests
@@ -336,7 +336,7 @@ class LLM:
 
     def _cost(self, pin: int, pout: int) -> float:
         p = self.c.get("pricing") or {}
-        long = p.get("long_context")   # e.g. Claude Haiku 5.5: higher rates once a prompt exceeds 100K tokens
+        long = p.get("long_context")   # a catalog entry may charge higher rates once a prompt exceeds a threshold
         if long and pin > int(long.get("threshold_tokens", 0)):
             p = long
         return pin / 1e6 * float(p.get("input_per_m", 0)) + pout / 1e6 * float(p.get("output_per_m", 0))
@@ -648,10 +648,6 @@ class LLM:
             return "the google-genai package is not installed (pip install google-genai)"
         return f"provider {self.provider} has no batch API"
 
-    @property
-    def can_batch(self) -> bool:
-        return not self.batch_unavailable()
-
     def batch_prefill(self, prompts: list[tuple[list[dict], str]], pending: Path, log: Callable[[str], None],
                       schema: dict | None = None) -> int:
         """Ask these prompts ((messages, tag)) in one batch and put the answers in the cache, under the keys chat() looks
@@ -797,9 +793,9 @@ class LLM:
                    "" if choice.get("finish_reason") in ("stop", None) else f"stopped: {choice.get('finish_reason')}")
 
     def _anthropic_call(self, messages, json_out, max_tokens, schema=None):
-        """Claude Messages API. Thinking is left at the model default (adaptive) and its depth is set
-        with reasoning_effort (low | medium | high | xhigh | max). temperature is not sent: current
-        Claude models (Haiku 5.5, Sonnet 5.5, Opus 5.5) reject non-default sampling values."""
+        """The anthropic Messages API. Thinking is left at the model default (adaptive) and its depth is set
+        with reasoning_effort (low | medium | high | xhigh | max). temperature is not sent:
+        this provider's current models reject non-default sampling values."""
         kw = self._anthropic_params(messages, json_out, max_tokens, schema)
         if self.c.get("extra_body"):
             kw["extra_body"] = self.c["extra_body"]

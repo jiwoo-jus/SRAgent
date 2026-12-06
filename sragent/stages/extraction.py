@@ -281,7 +281,7 @@ def recheck_eligibility(ctx: Ctx, rid: str, doubt: dict) -> str:
     import time
     from ..evidence import joined, packed, resolve
     from ..selection import decision_node
-    from .screening import SCREEN_FLAG_SOURCES, human_decided
+    from .screening import human_decided
     st = ctx.store
     sc = decision_node(st, rid)          # the full-text decision that included the study
     if not sc:
@@ -333,8 +333,8 @@ def recheck_eligibility(ctx: Ctx, rid: str, doubt: dict) -> str:
         outcome = "exclude"
     with st.because([st.last_change(f"ext:{rid}")]):   # the extraction's doubt set off this review
         st.annotate(sc["id"], d, reason=reason)
-    for f in st.get(sc["id"])["flags"]:   # earlier screening notices and doubts: settled by this review
-        if f["status"] == "open" and f.get("source") in SCREEN_FLAG_SOURCES + (DOUBT_SOURCE,):
+    for f in st.get(sc["id"])["flags"]:   # earlier doubts: settled by this review
+        if f["status"] == "open" and f.get("source") == DOUBT_SOURCE:
             st.resolve_flag(sc["id"], f["id"], f"eligibility reviewed after extraction: {review['outcome']}", actor="agent")
     if outcome == "exclude":
         for kind_ in ("ext", "rob"):

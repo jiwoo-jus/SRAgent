@@ -209,15 +209,7 @@ class ReviewStore:
         """Flag ids come from a counter in meta, so they are unique even when flags are resolved and
         removed, and when several stage workers flag at the same time (no scan of the node dict)."""
         with self._lock:
-            if "flag_seq" not in self.meta:   # an older store: continue after its highest id
-                high = 0
-                for n in list(self.nodes.values()):
-                    for f in n["flags"]:
-                        m = str(f.get("id", ""))[1:]
-                        if m.isdigit():
-                            high = max(high, int(m))
-                self.meta["flag_seq"] = high
-            self.meta["flag_seq"] += 1
+            self.meta["flag_seq"] = self.meta.get("flag_seq", 0) + 1
             return f"F{self.meta['flag_seq']}"
 
     def flag(self, node_id: str, text: str, actor="user", source="feedback") -> dict:

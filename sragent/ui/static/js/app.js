@@ -6,9 +6,9 @@ const answers = {};            // todo id -> {option, text, extra}
 let STAGES = [];               // [key, label] of every stage, in order: the server's registry (sragent/stagespec.py)
 const VIEWS = ["steps","stage","needs","studies","settings","activity","configs"];
 const TITLES = {steps:["Overview","Where the review stands and the next thing to do"], stage:["Stage",""], needs:["Needs you","Everything waiting for a person, by stage"],
-  settings:["Settings","Models per stage, the spending cap, evaluations"], todo:["To-do","Decisions and checks waiting for you"],
-  studies:["Studies","Every record, its status and the evidence behind it"], pdfs:["Full texts","PDFs that would help the agent, and how to add them"],
-  run:["Run","Start the agent, choose a model and see the cost first"], activity:["Activity","Jobs, proposals, comments and the full change history"],
+  settings:["Settings","Models per stage and role, the budget, run settings, evaluations"],
+  studies:["Studies","Every record, its status and the evidence behind it"],
+  activity:["Activity","Jobs, proposals, comments and the full change history"],
   configs:["Configs","Every run file: open one, edit it, or set up a new review"]};
 
 /* ---------------- icons ---------------- */
@@ -815,7 +815,7 @@ async function submitTodo(id){
 }
 
 /* ---------------- run ---------------- */
-const runOpts = {action:"run", until:"report", suite:"all", n_cases:"", max_records:"", agent:null, judge:null, effort:"low"};
+const runOpts = {suite:"all", n_cases:"", max_records:"", agent:null, judge:null, effort:"low"};   // the evaluation form (Settings)
 async function loadModels(){
   const m = await api("/api/models");
   if (!m || m.error || !m.current) return;
@@ -897,18 +897,15 @@ async function testModels(){
   el.innerHTML = out.join(" · ");
 }
 let estTimer = null;
-function estimate(){
+function estimate(){   // the evaluation form (Settings): a rough cost of one evaluation run
   clearTimeout(estTimer);
   estTimer = setTimeout(async () => {
-    const e = await api("/api/estimate", {...runOpts, max_records: runOpts.max_records ? Number(runOpts.max_records) : null});
+    const e = await api("/api/eval_estimate", {suite: runOpts.suite});
     const el = $("#est"); if (!el) return;
     if (e.error) { el.innerHTML = `<span class="err">${esc(e.error)}</span>`; return; }
-    const rows = (e.rows||[]).map(r => `<tr title="${r.in_per_call.toLocaleString()} in / ${r.out_per_call.toLocaleString()} out tokens per call · ${esc(r.source)}"><td>${esc(r.stage)}${r.model ? `<div class="xs mut">${esc(r.model)} · ${esc(r.effort)}</div>` : ""}</td><td class="r num mut">${r.calls}×</td><td class="r num">${usd(r.usd,3)}</td></tr>`).join("");
-    const spent = e.spent_so_far !== undefined ? `<div class="hint" style="margin-top:12px">Already spent in this run folder: ${usd(e.spent_so_far)}. Cached calls are free and are not counted again.</div>` : "";
-    if (!rows && !e.note) { el.innerHTML = `<div class="est-big">$0</div><p class="small" style="margin:8px 0 0">Nothing left to run for this choice. It is already done, or waiting for your decisions (Needs you).</p>${spent}`; return; }
     el.innerHTML = `<div class="est-big">${usd(e.total_usd)}</div><div class="small mut" style="margin-top:2px">likely $${e.range_usd[0]} to $${e.range_usd[1]}</div>
-      ${rows ? `<table class="est-t" style="margin-top:12px"><thead><tr><th>Stage</th><th class="r">Calls</th><th class="r">Cost</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
-      ${e.note ? `<div class="hint" style="margin-top:10px">${esc(e.note)}</div>` : ""}${spent}`;
+      <div class="hint" style="margin-top:10px">${esc(e.note)}</div>
+      <div class="hint" style="margin-top:12px">Already spent in this run folder: ${usd(e.spent_so_far)}. Cached calls are free and are not counted again.</div>`;
   }, 250);
 }
 async function testModel(){
@@ -1224,7 +1221,8 @@ async function saveEdit(){
 }
 async function studyEst(){
   const el = $("#rrest"); if (!el || !ST.rr.step) { if (el) el.textContent = ""; return; }
-  const e = await api("/api/estimate", {action:"rerun", step:ST.rr.step, propagate:ST.rr.propagate, agent:ST.rr.agent});
+  const op = {screen: "eligibility.recompute", extract: "extract.recompute", rob: "rob.recompute"}[ST.rr.step];
+  const e = await api("/api/run_estimate", {op, args: {propagate: ST.rr.propagate}, agent: ST.rr.agent});
   if ($("#rrest")) $("#rrest").textContent = e.total_usd!=null ? `about $${e.total_usd.toFixed(3)}` : "";
 }
 async function doRerun(){

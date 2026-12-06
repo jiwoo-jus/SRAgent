@@ -31,7 +31,6 @@ from ..llm import BUDGET_STOP
 from .configs import Library
 
 STATIC = Path(__file__).parent / "static"
-STAGE_JOBS = ("run", "sync", "reassess_rob")   # pipeline work: every stage uses its own models (models.<stage>.<role>)
 
 _STARTED = time.time()
 _CODE: tuple[float, list[str]] = (0.0, [])
@@ -181,26 +180,18 @@ class App:
         keep = {k: spec.get(k) for k in ("id", "action", "label", "rid", "target", "step", "status", "created", "started",
                                          "ended", "usd", "returncode", "cmd", "log", "error", "note", "text", "comment_id")}
         a = spec.get("agent") or {}
-        keep["model"] = self.stage_summary() if spec.get("action") in STAGE_JOBS else \
-            ((a.get("model") if a else "") or model_for(self.cfg, None).get("model", ""))
+        keep["model"] = a.get("model") if a else self.stage_summary()   # a model picked for this job, else each stage's
         with open(self.jobs_file, "a") as f:
             f.write(json.dumps(keep) + "\n")
 
     @staticmethod
     def label_for(spec: dict) -> str:
         a = spec.get("action")
-        if a == "run":
-            return f"Run review up to {spec.get('until', 'report')}"
-        if a == "rerun":
-            from ..actions import RERUN_STEPS
-            return f"Re-run {RERUN_STEPS.get(spec.get('step'), spec.get('step'))} for {spec.get('rid')}"
-        if a == "propagate":
-            return f"Update outputs after your edit of {spec.get('target')}"
         if a == "feedback":
             return f"Feedback on {spec.get('target') or 'the review'}: {(spec.get('text') or '')[:60]}"
-        return {"sync": "Update outputs after decisions",
-                "reassess_rob": "Redraft every risk-of-bias assessment",
-                "eval": f"Evaluation ({spec.get('suite', 'all')})"}.get(a, a)
+        if a == "eval":
+            return f"Evaluation ({spec.get('suite', 'all')})"
+        return spec.get("op") or a
 
     # ------------------------------------------------------------ catalog
     def _load_catalog(self) -> dict:
@@ -280,49 +271,18 @@ class App:
                 "pricing": {"input_per_m": m["input_per_m"], "output_per_m": m["output_per_m"]}}
 
     # ------------------------------------------------------------ estimate
-    def estimate(self, opts: dict) -> dict:
-        from ..estimate import estimate, history, remaining_calls
-        ctx = self.ctx()
-        action = opts.get("action", "run")
-        if action == "run":
-            calls = remaining_calls(ctx, opts.get("max_records") or None, opts.get("until", "report"))
-        elif action == "sync":
-            from ..sync import pending_changes
-            pc = pending_changes(ctx)
-            calls = {"extract": len(pc["need_extract"]), "rob": len(pc["need_rob"]),
-                     "feedback": len(pc["new_for_synthesis"]) + 2 * len(pc["excluded_but_cited"]),
-                     "synthesis_verify": 3 if (pc["new_for_synthesis"] or pc["excluded_but_cited"]) else 0}
-        elif action == "reassess_rob":
-            import math
-            from ..estimate import ROB_FLAG_RATE
-            st = ctx.store
-            n = sum(1 for r in st.included_ids() if st.get(f"ext:{r}")
-                    and not (st.get(f"rob:{r}") and st.get(f"rob:{r}")["data"].get("human_confirmed")))
-            calls = {"rob": n, "rob_verify": math.ceil(n * ROB_FLAG_RATE)
-                     if (ctx.cfg["pipeline"].get("verify_rob") or "off") == "flagged" else 0}
-        elif action == "feedback":
-            calls = {"feedback": 3}
-        elif action == "rerun":
-            step = {"screen": "screen_full_text", "extract": "extract", "rob": "rob"}.get(opts.get("step"), "extract")
-            calls = {step: 1, "feedback": 2 if opts.get("propagate", True) else 0}
-        elif action == "propagate":
-            calls = {"feedback": 2}
-        else:  # eval: rough, from the v2 run
-            per = {"all": 4.0, "e2e": 0.0, "screening": 0.0, "stagewise": 0.35, "grounding": 0.7, "synthesis": 0.55,
-                   "claim1": 1.6, "claim2": 2.0, "judge": 0.5}
-            return {"model": "mixed", "rows": [], "total_usd": per.get(opts.get("suite", "all"), 3.5),
-                    "range_usd": [0, per.get(opts.get("suite", "all"), 3.5) * 2],
-                    "note": "Rough estimate with fresh calls (Gemini Flash agent, Gemini Pro judge); suites that need the "
-                            "stage-wise review also build it (about $0.35)."}
-        if action in STAGE_JOBS or not opts.get("agent"):   # each kind of call with its stage's model
-            from ..estimate import estimate_stages
-            est = estimate_stages(calls, self.cfg, history(self.run_dir.parent), _sizes(self.ctx()))
-            est["spent_so_far"] = round(self.spent(), 4)
-            return est
-        m = self.model_entry(opts.get("agent") or {})
-        est = estimate(calls, m["id"], m, (opts.get("agent") or {}).get("effort"), history(self.run_dir.parent))
-        est["spent_so_far"] = round(self.spent(), 4)
-        return est
+    # rough cost of one evaluation run with fresh calls, by suite (the v2 run); suites that need the stage-wise review
+    # also build it (about $0.35)
+    EVAL_USD = {"all": 4.0, "e2e": 0.0, "screening": 0.0, "stagewise": 0.35, "grounding": 0.7, "synthesis": 0.55,
+                "claim1": 1.6, "claim2": 2.0, "judge": 0.5}
+
+    def eval_estimate(self, opts: dict) -> dict:
+        """Before an evaluation run (Settings): a rough cost from earlier runs; evaluations are not operations, so
+        run_estimate does not cover them."""
+        usd = self.EVAL_USD.get(opts.get("suite", "all"), 3.5)
+        return {"rows": [], "total_usd": usd, "range_usd": [0, usd * 2], "spent_so_far": round(self.spent(), 4),
+                "note": "Rough estimate with fresh calls, from an earlier evaluation run; suites that need the stage-wise "
+                        "review also build it (about $0.35)."}
 
     def spent(self) -> float:
         """Review calls plus every evaluation run (each evaluation run keeps its own usage.jsonl)."""
@@ -344,7 +304,7 @@ class App:
         # a job carries a model only when the person picked one for that job; otherwise every call follows
         # models.<stage>.<role>. Spending follows the run file's budget: (no cap of its own per job).
         self._record(spec)
-        if spec.get("action") in ("run", "sync", "eval"):
+        if spec.get("action") == "eval":
             (self.run_dir / "ui_settings.json").write_text(json.dumps(
                 {k: spec.get(k) for k in ("agent", "judge", "max_records", "until", "suite")}, indent=1))
         with self.lock:
@@ -358,8 +318,8 @@ class App:
         over["llm_defaults"] = {"api_env": api_env}
         # this file lives in run_dir: keep the endpoint list of the original config directory
         over["local"] = {"endpoints_file": str(endpoint_path(self.cfg).resolve())}
-        if spec.get("agent") and spec.get("action") not in STAGE_JOBS:
-            # a model picked for one re-run / feedback / evaluation job: its writers; pipeline jobs follow models
+        if spec.get("agent"):
+            # a model picked for one re-run / feedback / evaluation job: its writers; other jobs follow models
             over["job_model"] = self.model_cell(spec["agent"])
         if spec.get("judge"):
             over["eval"] = {"models": {"judge": self.model_cell(spec["judge"])}}
@@ -372,27 +332,11 @@ class App:
     def _cmd(self, spec: dict, cfgp: Path) -> list[str]:
         base = [sys.executable, "-m", "sragent.cli"]
         a = spec["action"]
-        if a == "run":
-            return base + ["run", "--config", str(cfgp), "--until", spec.get("until", "report")]
-        if a == "sync":
-            return base + ["sync", "--config", str(cfgp)]
-        if a == "reassess_rob":
-            return base + ["reassess-rob", "--config", str(cfgp)]
         if a == "feedback":
             c = base + ["feedback", "--config", str(cfgp), "--text", spec["text"]]
             if spec.get("target"):
                 c += ["--target", spec["target"]]
             return c + (["--no-verify"] if spec.get("no_verify") else [])
-        if a == "rerun":
-            c = base + ["rerun", "--config", str(cfgp), "--rid", spec["rid"], "--step", spec["step"]]
-            if spec.get("note"):
-                c += ["--note", spec["note"]]
-            return c + ([] if spec.get("propagate", True) else ["--no-propagate"])
-        if a == "propagate":
-            c = base + ["propagate", "--config", str(cfgp), "--node", spec["target"]]
-            if spec.get("from_version") is not None:
-                c += ["--from-version", str(spec["from_version"])]
-            return c + (["--note", spec["text"]] if spec.get("text") else [])
         if a == "op":
             return base + ["op", spec["op"], "--config", str(cfgp), "--args", json.dumps(spec.get("args") or {})]
         if a == "eval":
@@ -682,7 +626,7 @@ class App:
         except ValueError as e:
             return {"ok": False, "message": str(e)}
         from ..sync import pending_changes
-        pc = pending_changes(self.ctx()).get("stale") or {}
+        pc = pending_changes(self.ctx())
         n = (pc.get("summary") or {}).get("extraction:recompute", 0) + (pc.get("summary") or {}).get("rob:recompute", 0)
         return {"ok": True, "message": f"saved to {lib.rel(target)}" + (f"; {n} output(s) to bring up to date (Out-of-date outputs)" if n else ""),
                 "pending": pc}
@@ -940,10 +884,15 @@ class App:
             self._ms = (key, html)
         return self._ms[1]
 
-    def run_estimate(self, op: str, args: dict) -> dict:
+    RERUN_CALLS = {"screen.recompute": "screen_title_abstract", "eligibility.recompute": "screen_full_text",
+                   "extract.recompute": "extract", "rob.recompute": "rob"}
+
+    def run_estimate(self, op: str, args: dict, agent: dict | None = None) -> dict:
         """Before a model job starts: what it may cost, by the stages whose limits apply, and whether that fits.
-        `<stage>.run` (run up to that stage) is estimated from the work left; other jobs say only what room is left."""
-        from ..estimate import ROW_CELL, estimate_stages, history, remaining_calls
+        `<stage>.run` (run up to that stage) is estimated from the work left, a re-run of one study's step from that
+        step and the revisions it may start (priced with `agent`, a model picked for this job, when there is one);
+        other jobs say only what room is left."""
+        from ..estimate import ROW_CELL, estimate, estimate_stages, history, remaining_calls
         from .. import ops
         bv = self.budget_view()
         out = {"op": op, "budget": bv, "known": False}
@@ -981,6 +930,15 @@ class App:
             est = estimate_stages(calls, self.cfg, history(self.run_dir.parent), _sizes(ctx))
             per = {"extract": est["total_usd"]}
             out.update(known=True, calls=sum(calls.values()), total_usd=est["total_usd"], range_usd=est["range_usd"])
+        elif op in self.RERUN_CALLS:            # one study's step again, and the revisions downstream it may start
+            calls = {self.RERUN_CALLS[op]: 1, "feedback": 2 if args.get("propagate", True) else 0}
+            if agent:
+                m = self.model_entry(agent)
+                est = estimate(calls, m["id"], m, agent.get("effort"), history(self.run_dir.parent))
+            else:
+                est = estimate_stages(calls, self.cfg, history(self.run_dir.parent), _sizes(self.ctx()))
+            per = {o.stage if o is not None and o.stage in stagespec.BY_KEY else "feedback": est["total_usd"]}
+            out.update(known=True, calls=sum(calls.values()), total_usd=est["total_usd"], range_usd=est["range_usd"])
         if out["known"]:
             out["stages"] = []
             for st in bv["stages"]:
@@ -1000,7 +958,7 @@ class App:
             self._drain_answers()      # changes queued while a command (outside the interface) held the folder
         ctx = self.ctx()
         tlist = todos.build(ctx) if ctx.store.get("protocol") else []
-        if self.job is not None and self.job.get("action") == "sync":
+        if self.job is not None and self.job.get("op") == "update_all":
             tlist = [t for t in tlist if t["kind"] != "sync"]   # already being done
         pend = {a["todo_id"] for a in self.pending_answers}
         for t in tlist:
@@ -1258,8 +1216,6 @@ def make_handler(ws: Workspace):
                     return self._send(200, app.models())
                 if path == "/api/settings":
                     return self._send(200, app.settings_view())
-                if path == "/api/job":
-                    return self._send(200, app.job_view())
                 if path == "/manuscript":
                     return self._send(200, app.manuscript_page(), "text/html")
                 if path == "/report" or path.startswith("/report_parts/"):
@@ -1287,10 +1243,6 @@ def make_handler(ws: Workspace):
                     return self._send(200, {"ops": ops.listing()})
                 if path == "/api/stage":
                     return self._send(200, app.stage(q.get("key", [""])[0]))
-                if path == "/api/needs_you":
-                    with app.lock:
-                        from .stagepage import needs_you
-                        return self._send(200, needs_you(app.ctx()))
                 if path == "/api/job_log":
                     return self._send(200, app.job_log(q.get("id", [""])[0]), "text/plain")
                 if path == "/api/history":
@@ -1350,8 +1302,8 @@ def make_handler(ws: Workspace):
                     except ValueError as e:
                         return self._send(200, {"ok": False, "message": str(e)})
                 app = self._app(parse_qs(u.query))
-                if path == "/api/estimate":
-                    return self._send(200, app.estimate(b))
+                if path == "/api/eval_estimate":
+                    return self._send(200, app.eval_estimate(b))
                 if path == "/api/run":
                     return self._send(200, app.submit(b))
                 if path == "/api/stop":
@@ -1384,7 +1336,7 @@ def make_handler(ws: Workspace):
                 if path == "/api/job_resume":
                     return self._send(200, app.resume(b.get("id", "")))
                 if path == "/api/run_estimate":
-                    return self._send(200, app.run_estimate(b.get("op", ""), b.get("args") or {}))
+                    return self._send(200, app.run_estimate(b.get("op", ""), b.get("args") or {}, b.get("agent")))
                 if path == "/api/cancel":
                     return self._send(200, {"ok": app.cancel(b.get("id", ""))})
                 if path == "/api/test_model":

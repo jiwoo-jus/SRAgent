@@ -463,7 +463,7 @@ A run is one file in `configs/<benchmark|review>/<topic>/` that includes the fol
 | `fulltext/.parsed/` | cached parses of your PDFs, including the text recognised in a scan |
 | `human_decisions.jsonl` | every decision a person made, under the operation's name (time, item, option, note, applied or queued) |
 | `fulltext/` | your PDFs / text files, `needed_pdfs.csv`, `README.txt` |
-| `ui_jobs/`, `ui_job_config.yaml`, `ui_settings.json` | `jobs.jsonl` (every job and its status changes) and one log per job; the generated config of the last job; the choices of the last run, sync or evaluation started from the interface |
+| `ui_jobs/`, `ui_job_config.yaml`, `ui_settings.json` | `jobs.jsonl` (every job and its status changes) and one log per job; the generated config of the last job; the choices of the last evaluation started from the interface |
 | comments | stored in `store.json` (`meta.comments`) and logged in the changelog |
 | `eval/` | `results.json`, `EVAL_REPORT.md`, judge logs, `human_audit_sheet.csv`, `claim1_human_materials/`, `claim2_runs/` |
 

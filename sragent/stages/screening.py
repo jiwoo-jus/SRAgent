@@ -669,7 +669,6 @@ def _merge_outcomes(r: dict, e: dict) -> dict:
     return out
 
 
-SCREEN_FLAG_SOURCES = ("screening", "screening_unclear")   # derived notes now (attention.py); kept for older stores
 
 
 def rescreen_rule_only(ctx: Ctx, protocol: dict) -> dict:

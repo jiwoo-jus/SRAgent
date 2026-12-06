@@ -1,28 +1,15 @@
 {
  "pending": {
-  "excluded_but_cited": [],
-  "has_synthesis": true,
-  "need_extract": [
-   "G03"
+  "est_usd": 0.0,
+  "kept": [],
+  "lines": [
+   "ext:G03: recompute (included, not extracted)",
+   "syn:+G03: revise (included, not in the synthesis)"
   ],
-  "need_rob": [
-   "G03"
-  ],
-  "new_for_synthesis": [
-   "G03"
-  ],
-  "stale": {
-   "est_usd": 0.0,
-   "kept": [],
-   "lines": [
-    "ext:G03: recompute (included, not extracted)",
-    "syn:+G03: revise (included, not in the synthesis)"
-   ],
-   "n": 2,
-   "summary": {
-    "extraction:recompute": 1,
-    "synthesis:revise": 1
-   }
+  "n": 2,
+  "summary": {
+   "extraction:recompute": 1,
+   "synthesis:revise": 1
   }
  },
  "processed": [

@@ -31,12 +31,7 @@
    "screen:G05",
    "syn:S2"
   ],
-  "excluded_but_cited": [],
-  "has_synthesis": true,
   "kept": [],
-  "need_extract": [],
-  "need_rob": [],
-  "new_for_synthesis": [],
   "synthesis_changes": [
    "syn:S2"
   ]

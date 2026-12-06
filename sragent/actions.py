@@ -69,17 +69,6 @@ def feedback_target(st, target: str) -> str | None:
 
 
 # ------------------------------------------------------------------ manual edits (no LLM)
-def _dependents(st, node_id: str) -> list[str]:
-    rid = study_of(node_id)
-    out = []
-    if node_id.startswith("ext:"):
-        if st.get(f"rob:{rid}") and st.get(f"rob:{rid}")["status"] == "active":
-            out.append(f"rob:{rid}")
-    if node_id.startswith(("ext:", "rob:")):
-        out += [n["id"] for n in st.by_type("synthesis", active_only=True) if rid in n["data"]["cites"]]
-    return out
-
-
 def edit(ctx: Ctx, op: dict) -> dict:
     """The study page's edit {kind: screen|ext|rob|syn, rid|node, note, ...}: the operation it stands for (sragent/ops).
     Returns {"ok", "message"}."""

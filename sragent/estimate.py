@@ -45,7 +45,7 @@ ROW_CELL = {"plan": ("protocol", "writer"), "search": ("search", "writer"), "scr
             "eligibility_verify": ("eligibility", "verifier"), "screen_audit": ("screen", "verifier"),
             "extract_audit": ("extract", "verifier"), "extract_audit_verify": ("extract", "verifier"),
             "rob_verify": ("rob", "verifier"), "feedback": ("feedback", "writer"), "synthesis_integrate": ("feedback", "writer")}
-ROB_FLAG_RATE = 1.0     # share of risk-of-bias drafts with a reason for a second look (aspirin review, Haiku: 40 of 40 had the agent's own doubts)
+ROB_FLAG_RATE = 1.0     # share of risk-of-bias drafts with a reason for a second look (aspirin review, a low-cost model: 40 of 40 had the agent's own doubts)
 FORWARD_RATE = 0.56     # share of records forwarded past title/abstract (v2)
 INCLUDE_RATE = 0.09     # share of records finally included (v2)
 RETRIEVED_RATE = 0.6    # share of forwarded records whose full text can be retrieved (benchmark runs: 25/42, 36/55)
