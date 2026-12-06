@@ -10,7 +10,7 @@
 #              Used for the budget guard and every cost estimate; check the current price pages.
 #   base_url   optional API endpoint override
 #
-# The web interface offers every model listed here (Run page, New review form). Local vLLM models need no
+# The web interface offers every model listed here (Settings page, New review form). Local vLLM models need no
 # entry: write provider: local in the run file; the served models come from local_endpoints.yaml.
 models:
   # Gemini API (gemini_api_key)

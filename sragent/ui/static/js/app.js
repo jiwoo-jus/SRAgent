@@ -1343,7 +1343,7 @@ const CF_HELP = {
     <tr><td><code>pricing</code></td><td><code>{input_per_m, output_per_m}</code> USD per 1M tokens; optional <code>long_context: {threshold_tokens, input_per_m, output_per_m}</code>. Used for the budget guard and every estimate</td></tr>
     <tr><td><code>base_url</code></td><td>optional API endpoint override</td></tr>
     <tr><td><code>note</code></td><td>free text</td></tr></tbody></table>
-    <p class="hint" style="margin-bottom:0">The Run page and the New review form offer every model listed here. Removing a model that a run file still uses is refused.</p>`,
+    <p class="hint" style="margin-bottom:0">The Settings page and the New review form offer every model listed here. Removing a model that a run file still uses is refused.</p>`,
   other:`<p style="margin:0">This file is not a run, topic or catalog file, so only its YAML syntax is checked.</p>`};
 function cfHelp(kind){
   const h = CF_HELP[kind] || CF_HELP.other;
@@ -1662,7 +1662,7 @@ function peopleFields(o){
       <div class="hint">No person decides in agent-only mode, so these records need a rule.</div></div>` : ""}
     <label>Agent model</label><div><div class="row"><select onchange="setNf('agent_model',this.value,true)">${catOptions(o.agent_model, true)}</select>
       ${o.agent_model === "local" ? "" : `<select onchange="setNf('agent_effort',this.value)">${["low","medium","high"].concat(((CF.L.catalog_models||[]).find(m => m.name === o.agent_model) || {}).provider === "anthropic" ? ["xhigh","max"] : []).map(x => `<option ${o.agent_effort===x?"selected":""}>${x}</option>`).join("")}<option value="null" ${o.agent_effort==="null"?"selected":""}>model default</option></select>`}</div>
-      <div class="hint">From the model catalog (<code>${esc(CF.L.catalog)}</code>). Give single stages another model or effort later on the Run page (Models per stage).</div></div>
+      <div class="hint">From the model catalog (<code>${esc(CF.L.catalog)}</code>). Give single stages another model or effort later on the Settings page (Models per stage and role).</div></div>
     <label>Total budget</label><div><div class="field" style="max-width:180px"><span class="mut">$</span><input type="number" min="0" step="1" style="flex:0 1 120px" value="${esc(o.budget_usd)}" oninput="setNf('budget_usd',this.value)"></div>
       <div class="hint">The most this run folder may spend; a job stops cleanly when it is reached. Limits per stage can be set later in Settings → Budget (none at first).</div></div>
     <label>Contact email</label><div><input type="email" style="width:100%;max-width:360px" placeholder="you@example.org" value="${esc(o.contact_email)}" oninput="setNf('contact_email',this.value)">
