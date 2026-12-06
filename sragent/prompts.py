@@ -484,7 +484,7 @@ Rules:
 - A study marked "(abstract only)" was read from its abstract, not its full text: its data are less complete. When
   a statement rests mainly on such studies, say so.""")
 
-SYNTH_VERIFY = Prompt("SYNTH_VERIFY", 1, """Check whether a synthesis statement is supported by the extracted data it cites.
+SYNTH_VERIFY = Prompt("SYNTH_VERIFY", 2, """Check whether a synthesis statement is supported by the extracted data it cites.
 
 STATEMENT [{sid}]: {text}
 
@@ -492,24 +492,33 @@ CITED STUDY DATA:
 {evidence}
 
 Return JSON: {{"support": "supported"|"partially_supported"|"unsupported",
-              "issues": [str], "overgeneralization": bool}}
-"partially_supported": the core is right but a number, qualifier or scope is wrong or broader than
-the data. "overgeneralization": the statement applies a finding to a broader population, regimen or
-outcome than the cited data show. If the statement says that a quantity or finding was not reported
-or not available in the included studies, it is "unsupported" when any study's data below contains
-it. A hedged statement ("evidence is limited", "few studies", "sparse data", "could not be assessed")
-is not an absence claim: judge it on what it cites. A study marked "(abstract only)" was read from its abstract:
-a statement that presents its data as a full-text finding, or rests on such studies without saying so, is
-"partially_supported".""")
+              "errors": [str], "notes": [str], "overgeneralization": bool}}
+"errors": what the data contradict or do not contain. A number, count, weight, dose, direction or study that
+differs from the data or is not in them; a claim that something was not reported when a study's data below
+contain it; a study marked "(abstract only)" whose data the statement presents as a full-text finding. Name
+the statement's value and the data's value. Count only what the data list: a study or a value in the data is
+not an error because its row is incomplete.
+"notes": what a careful reader should know but the data do not contradict. A scope broader than the data (a
+population, regimen or outcome wider than the cited studies'); something the statement leaves out; wording; an
+interpretation the data do not test.
+Leave out what checks out: neither list repeats a value that matches the data.
+"support": "supported" with no errors (notes allowed), "partially_supported" when the core is right but there
+are errors, "unsupported" when the core claim is wrong or absent from the data.
+"overgeneralization": the statement applies a finding to a broader population, regimen or outcome than the
+cited data show (a note, not an error).
+A hedged statement ("evidence is limited", "few studies", "sparse data", "could not be assessed") is not an
+absence claim: judge it on what it cites.""")
 
-SYNTH_REPAIR = Prompt("SYNTH_REPAIR", 1, """A synthesis statement was checked against the extracted data it cites and the check found problems.
-Rewrite the statement so that the cited data support every part of it, or retire it.
+SYNTH_REPAIR = Prompt("SYNTH_REPAIR", 2, """A synthesis statement was checked against the extracted data it cites and the check found errors
+(the data may have changed since it was written). Rewrite the statement so that the cited data support every part
+of it, or retire it.
 
 STATEMENT [{sid}]: {text}
 SCOPE: {scope}
 CITED STUDIES: {cites}
 
-CHECK RESULT: {issues}
+ERRORS (fix each): {errors}
+NOTES (use your judgment; fix what is easy to fix without losing content): {notes}
 
 CITED STUDY DATA:
 {evidence}

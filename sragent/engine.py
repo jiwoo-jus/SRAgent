@@ -244,7 +244,7 @@ def _cost(ctx: Ctx, items: list[dict]) -> dict:
     (pipeline.verify_screening), the risk-of-bias verifier (verify_rob), a long paper's parts and their merge, and the
     eligibility re-check an extraction can raise."""
     import math
-    from .estimate import CONFLICT_RATE, RECHECK_RATE, ROB_FLAG_RATE, estimate_stages
+    from .estimate import CONFLICT_RATE, RECHECK_RATE, REPAIR_RATE, ROB_FLAG_RATE, estimate_stages
     p = ctx.cfg["pipeline"]
     calls = defaultdict(int)
     budget = int(p.get("context_chars", 60000))
@@ -278,6 +278,9 @@ def _cost(ctx: Ctx, items: list[dict]) -> dict:
             calls["synthesis_verify"] += 1
         elif a == "rederive" and t == "synthesis":                              # by rule; its check is a call
             calls["synthesis_verify"] += 1
+            if p.get("verify_synthesis", True) and p.get("repair_synthesis", True):   # an error found: one repair, one more check
+                calls["synthesis_repair"] += REPAIR_RATE
+                calls["synthesis_verify"] += REPAIR_RATE
     calls = {k: math.ceil(v) for k, v in calls.items()}
     try:
         from .estimate import sizes
@@ -560,10 +563,14 @@ def _synthesis(ctx: Ctx, cs: dict, items: list[dict], tag: str) -> None:
             st.touch(i["node"])          # what it rests on moved, the pooled result did not: current
     from . import state
     state.set_considered(st, inc)
-    if ctx.cfg["pipeline"].get("verify_synthesis", True):
-        for sid in sorted(touched):
-            if st.get(sid) and st.get(sid)["status"] == "active":
-                synthesis.verify_one(ctx, sid)
+    if ctx.cfg["pipeline"].get("verify_synthesis", True):     # checked, and repaired where the check finds an error
+        live = [s for s in sorted(touched) if st.get(s) and st.get(s)["status"] == "active"]
+        before = {s: copy.deepcopy(st.get(s)["data"]) for s in live}
+        for sid, how in synthesis.check(ctx, live)["repaired"].items():
+            if how == "retired":
+                _record(cs, sid, {"status": "active"}, {"status": synthesis.RETIRED}, "retire", status_only=True)
+            else:
+                _record(cs, sid, before[sid], st.get(sid)["data"], "repair", ntype="synthesis")
     # statements with no citation left after all that: retired (recorded)
     for n in st.by_type("synthesis", active_only=True):
         if n["data"].get("cites") == [] and any(h["data"].get("cites") for h in n["history"]):

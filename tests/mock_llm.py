@@ -89,7 +89,7 @@ def mock_fn(messages, mode):
         return json.dumps({"statements": [{"id": f"S{k + 1}", "text": f"Statement {k + 1} reports 12 participants in adults.",
                                            "cites": ids[k::3] or ids[:1], "scope": "adults"} for k in range(3)]})
     if name == "SYNTH_VERIFY":
-        return json.dumps({"support": "supported", "issues": [], "overgeneralization": False})
+        return json.dumps({"support": "supported", "errors": [], "notes": [], "overgeneralization": False})
     if name == "FEEDBACK_VERIFY" and "UNCLEAR" in u.split("TARGET OUTPUT", 1)[0]:
         return json.dumps({"verdict": "unclear_request", "explanation": "cannot tell", "clarification_question": "Which value?",
                            "evidence": [], "revised": None})

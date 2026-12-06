@@ -156,7 +156,8 @@ def pooled_sentence(g: dict) -> str:
     s.append(f"The studies were {het} (I² = {P['i2']:.0f}%" + (f"; 95% prediction interval {pr[0]:.2f} to {pr[1]:.2f}" if pr else "") + ").")
     for name, x in (g.get("sensitivity") or {}).items():
         lead = {"reported numbers only": "With reported numbers only (no values estimated from figures)",
-                "without high risk of bias": "Without the studies at high risk of bias"}.get(name, f"Sensitivity ({name})")
+                "without high risk of bias": f"Without the studies {g.get('high_risk_rule') or 'at high risk of bias'}"
+                }.get(name, f"Sensitivity ({name})")
         s.append(f"{lead}, " + (f"{x['k']} studies gave {x['ratio']:.2f} (95% CI {x['ratio_ci'][0]:.2f} to {x['ratio_ci'][1]:.2f})."
                                      if "ratio" in x else f"only {x['k']} {'study was' if x['k'] == 1 else 'studies were'} left, too few to pool."))
     n_est = sum(1 for x in g["studies"] if x["estimated"])
@@ -164,8 +165,7 @@ def pooled_sentence(g: dict) -> str:
         s.append(f"{n_est} of {P['k']} studies contribute values estimated from a figure, not reported numbers.")
     n_high = sum(1 for x in g["studies"] if x.get("high_risk"))
     if n_high:
-        s.append(f"{'All' if n_high == P['k'] else n_high} of the {P['k']} studies count as high risk of bias in the "
-                 "sensitivity analysis.")      # the plan's rule (risk_of_bias_high), which may differ from the overall rating
+        s.append(f"{'All' if n_high == P['k'] else n_high} of the {P['k']} studies were {g.get('high_risk_rule') or 'at high risk of bias'}.")
     return " ".join(s)
 
 
@@ -300,9 +300,15 @@ def group_basis(ctx: Ctx, plan: dict, g: dict) -> tuple[str, str, str]:
         got = (ext["data"]["fields"][plan["field"]].get("rows")) or []
         lines.append(f"[{s['rid']}]{abstract_mark(ext)} {s['label']}: ratio {s['ratio']:.2f} (95% CI {s['ratio_ci'][0]:.2f} to {s['ratio_ci'][1]:.2f})"
                      + (f", weight {s['weight']:.0f}%" if "weight" in s else "") + (", estimated from a figure" if s["estimated"] else "")
-                     + (", high risk of bias" if s["high_risk"] else "") + ("; " + "; ".join(s["notes"]) if s["notes"] else ""))
+                     + (", left out without high risk of bias" if s["high_risk"] else "") + ("; " + "; ".join(s["notes"]) if s["notes"] else ""))
         lines += [f"    row {i}: {rows.row_text(got[i - 1], cols)}" for i in s["rows"] if i <= len(got)]
-    return pooled_text(g), "\n".join(lines), rob_text(ctx, [s["rid"] for s in g["studies"]]) or "(not assessed)"
+    rob = rob_text(ctx, [s["rid"] for s in g["studies"]]) or "(not assessed)"
+    if g.get("high_risk_rule"):     # the rule of the sensitivity analysis is not the overall rating: say which is which
+        out = [s["label"] for s in g["studies"] if s["high_risk"]]
+        rob = (f"The sensitivity analysis without high risk of bias leaves out the studies {g['high_risk_rule']}: "
+               f"{', '.join(out) or 'none'} ({len(out)} of {len(g['studies'])}). The overall ratings below count every domain, "
+               "so they can rate more studies high than that analysis leaves out.\n" + rob)
+    return pooled_text(g), "\n".join(lines), rob
 
 
 def unpooled_basis(ctx: Ctx, plan: dict, res: dict) -> tuple[str, str, str] | None:
@@ -336,7 +342,7 @@ def unpooled_basis(ctx: Ctx, plan: dict, res: dict) -> tuple[str, str, str] | No
 
 
 POOLED_BASIS = "POOLED RESULT (computed by code; its numbers are correct by construction):\n{}\n\nSTUDIES IN THIS GROUP " \
-               "(effect of each; the extracted rows it comes from):\n{}\n\nRISK OF BIAS (overall per study):\n{}"
+               "(effect of each; the extracted rows it comes from):\n{}\n\nRISK OF BIAS (per study: overall and each domain):\n{}"
 UNPOOLED_BASIS = "OUTCOME GROUPS NOT POOLED (studies by direction of effect, with their ids):\n{}\n\nWHY ROWS COULD NOT BE USED " \
                  "IN THE POOLING (rows, by reason): {}\n\nPOOLED GROUPS: {}"
 
@@ -394,9 +400,7 @@ def synthesize(ctx: Ctx) -> int:
         "included": len(ctx.store.included_ids()), "not_retrieved": not_retrieved(ctx.store), "when": time.strftime("%Y-%m-%d %H:%M")})
     ctx.log(f"[synthesis] {len(statements)} statements")
     if ctx.cfg["pipeline"].get("verify_synthesis", True):
-        verify_all(ctx)
-        if ctx.cfg["pipeline"].get("repair_synthesis", True):
-            repair_all(ctx)
+        check(ctx, [n["id"] for n in ctx.store.by_type("synthesis", active_only=True)])
     ctx.save()
     return len(statements)
 
@@ -421,36 +425,43 @@ def statement_evidence(ctx: Ctx, cites: list[str], text: str = "", basis: str = 
     return ev
 
 
+def has_errors(res: dict | None) -> bool:
+    """A check that found something the data contradict or do not contain. Its notes (scope, omissions, wording) are
+    not errors: they are shown beside the statement and ask nothing of a person."""
+    return bool(res) and (bool(res.get("errors")) or res.get("support") == "unsupported")
+
+
 def verify_one(ctx: Ctx, sid: str, tag: str = "synthesis_verify") -> dict:
+    """Check one statement against what it rests on. Errors raise a flag for a person; a flag of an earlier check of
+    the statement is closed first (one open flag of the check per statement)."""
     st = ctx.store
     n = st.get(sid)
     d = n["data"]
     res = ctx.hub.model("synthesis", "verifier").chat(ctx.msgs(prompts.SYNTH_VERIFY.format(sid=d["id"], text=d["text"],
                                                                  evidence=statement_evidence(ctx, d["cites"], d["text"], d.get("basis", "")))), tag=tag, schema=schemas.SYNTH_VERIFY)
     n["data"]["verification"] = res
-    if res.get("support") in ("unsupported", "partially_supported") or res.get("overgeneralization"):
-        st.flag(sid, f"Self-check: {res.get('support')}; overgeneralization={res.get('overgeneralization')}; "
-                f"{'; '.join(res.get('issues', []))[:300]}", actor="agent", source="synthesis_verify")
+    for f in n["flags"]:
+        if f["status"] == "open" and f.get("source") == "synthesis_verify":
+            st.resolve_flag(sid, f["id"], "checked again", actor="agent")
+    if has_errors(res):
+        errs = res.get("errors") or ["the core claim is not in the cited data"]
+        st.flag(sid, f"Self-check found {len(errs)} error{'s' if len(errs) != 1 else ''}: " + "; ".join(errs)[:800],
+                actor="agent", source="synthesis_verify")
     return res
 
 
-def needs_repair(res: dict | None) -> bool:
-    return bool(res) and (res.get("support") in ("unsupported", "partially_supported") or bool(res.get("overgeneralization")))
-
-
 def repair_one(ctx: Ctx, sid: str) -> str:
-    """One repair of a statement the self-check faulted: the stage model narrows it to what the cited data show
-    (or retires it), then the checker looks again. Still faulted after that: it stays, flagged by the second check
-    (the checker is one model's opinion; a person decides). Returns what happened."""
+    """One repair of a statement the check found errors in: the stage model fixes them against what the statement
+    rests on now (or retires it), then the checker looks again. Errors still found after that stay flagged for a
+    person (the checker is one model's opinion). Returns what happened: repaired | repaired_with_errors | retired."""
     st = ctx.store
     n = st.get(sid)
     d = n["data"]
     res = d.get("verification") or {}
-    issues = f"{res.get('support')}; overgeneralization={res.get('overgeneralization')}; " + "; ".join(res.get("issues") or [])
-    out = ctx.writer.chat(ctx.msgs(prompts.SYNTH_REPAIR.format(sid=d["id"], text=d["text"], scope=d.get("scope", ""),
-                                                               cites=", ".join(d["cites"]), issues=issues,
-                                                               evidence=statement_evidence(ctx, d["cites"], d["text"], d.get("basis", "")))),
-                         tag="synthesis_repair")
+    out = ctx.writer.chat(ctx.msgs(prompts.SYNTH_REPAIR.format(
+        sid=d["id"], text=d["text"], scope=d.get("scope", ""), cites=", ".join(d["cites"]),
+        errors="; ".join(res.get("errors") or ["the core claim is not in the cited data"]), notes="; ".join(res.get("notes") or []) or "none",
+        evidence=statement_evidence(ctx, d["cites"], d["text"], d.get("basis", "")))), tag="synthesis_repair")
     for f in n["flags"]:
         if f["status"] == "open" and f.get("source") == "synthesis_verify":
             st.resolve_flag(sid, f["id"], "repaired after the self-check", actor="agent")
@@ -470,30 +481,31 @@ def repair_one(ctx: Ctx, sid: str) -> str:
     st.write(sid, "synthesis", data, depends_on=statement_deps(st, cites), reason="repaired after the self-check")
     if retire_if_uncited(st, sid, True):
         return "retired"
-    again = verify_one(ctx, sid, tag="synthesis_verify_repair")   # still faulted: it stays, with the check's flag open
-    return "repaired" if not needs_repair(again) else f"repaired_{again.get('support')}"
+    again = verify_one(ctx, sid, tag="synthesis_verify_repair")
+    return "repaired_with_errors" if has_errors(again) else "repaired"
 
 
-def repair_all(ctx: Ctx) -> dict:
-    """One repair round: every active statement the self-check faulted is repaired once (or retired)."""
-    sids = [n["id"] for n in ctx.store.by_type("synthesis", active_only=True) if needs_repair(n["data"].get("verification"))]
+def check(ctx: Ctx, sids: list[str]) -> dict:
+    """Check the statements given (pipeline.verify_synthesis is the caller's to test). With pipeline.repair_synthesis,
+    each one the check finds an error in is repaired once and checked again. Returns {checked: {support: count},
+    repaired: {statement: what happened}}; a statement with no usable reply is left unchecked."""
+    from collections import Counter
+    st = ctx.store
+    sids = [s for s in sids if (st.get(s) or {}).get("status") == "active"]
     if not sids:
-        return {}
-    res = ctx.map(lambda s: repair_one(ctx, s), sids)
-    c = {}
-    for r in res:
-        c[r] = c.get(r, 0) + 1
-    ctx.log(f"[synthesis] repair round on {len(sids)} faulted statements: {c}")
-    return c
-
-
-def verify_all(ctx: Ctx):
-    sids = [n["id"] for n in ctx.store.by_type("synthesis", active_only=True)]
-    res = ctx.map(lambda s: verify_one(ctx, s), sids)
-    c = {}
-    for r in res:
-        c[r.get("support")] = c.get(r.get("support"), 0) + 1
-    ctx.log(f"[synthesis] self-verification: {c}")
+        return {"checked": {}, "repaired": {}}
+    ctx.map(lambda s: verify_one(ctx, s), sids, label="Checking statements")
+    got = Counter((st.get(s)["data"].get("verification") or {}).get("support", "unchecked") for s in sids)
+    n_err = sum(1 for s in sids if has_errors(st.get(s)["data"].get("verification")))
+    n_notes = sum(1 for s in sids if (st.get(s)["data"].get("verification") or {}).get("notes"))
+    ctx.log(f"[synthesis] checked {len(sids)} statements: {dict(got)}; {n_err} with errors, {n_notes} with notes")
+    repaired = {}
+    if n_err and ctx.cfg["pipeline"].get("repair_synthesis", True):
+        bad = [s for s in sids if has_errors(st.get(s)["data"].get("verification"))]
+        outs = ctx.map(lambda s: (s, repair_one(ctx, s)), bad, label="Repairing statements")
+        repaired = {s: r for s, r in outs if s}
+        ctx.log(f"[synthesis] repair round on {len(bad)} statements with errors: {dict(Counter(repaired.values()))}")
+    return {"checked": dict(got), "repaired": repaired}
 
 
 def statements_json(ctx: Ctx) -> str:

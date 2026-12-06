@@ -26,7 +26,8 @@ def run(vctx: Ctx, judge: Judge, input_info: dict) -> dict:
         rows.append({"id": d["id"], "text": short(d["text"], 400), "cites": d["cites"],
                      "cites_valid": all(c in inc for c in d["cites"]) and bool(d["cites"]),
                      "judge_support": j.get("support"), "judge_overgeneralization": bool(j.get("overgeneralization")),
-                     "judge_issues": [short(x, 200) for x in (j.get("issues") or [])][:3],
+                     "judge_errors": [short(x, 200) for x in (j.get("errors") or [])][:3],
+                     "judge_notes": len(j.get("notes") or []),
                      "self_check_support": (d.get("verification") or {}).get("support"),
                      "self_check_overgeneralization": (d.get("verification") or {}).get("overgeneralization")})
     n = len(rows)

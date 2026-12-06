@@ -215,12 +215,12 @@ def build(ctx: Ctx) -> list[dict]:
             what = n["data"].get("text") if n["type"] == "synthesis" else ""
             overview = None
             if f["source"] == "synthesis_verify":
-                q = f"The self-check thinks statement {n['data'].get('id')} may misstate or overstate the evidence. What should happen?"
+                q = f"The self-check found an error in statement {n['data'].get('id')}: something its data contradict or do not contain. What should happen?"
                 opts = [{"value": "fix", "label": "Ask the agent to revise it",
                          "hint": "The agent rewrites the statement against the studies it cites, with your comment. The revision comes "
                                  "back here as a proposal to accept or reject. One model call."},
                         {"value": "ok", "label": "It is fine, keep it",
-                         "hint": "The statement stays as written; the self-check's concern is closed and your comment recorded."}]
+                         "hint": "The statement stays as written; the self-check's finding is closed and your comment recorded."}]
             elif f["source"] == "eligibility_doubt":
                 q, overview, opts = _doubt_item(st, n)
             else:
@@ -231,7 +231,7 @@ def build(ctx: Ctx) -> list[dict]:
                          "hint": "The agent looks for the sentence that supports the value and proposes a correction or its "
                                  "source for you to accept. One model call."}]
             rid = n["id"].split(":", 1)[1] if ":" in n["id"] else ""
-            label = {"synthesis_verify": f"Statement {n['data'].get('id', '')} may overstate the evidence",
+            label = {"synthesis_verify": f"Statement {n['data'].get('id', '')}: the self-check found an error",
                      "evidence_check": f"Value without a source location in study {rid}",
                      "eligibility_doubt": f"Eligibility doubt for study {rid}"}[f["source"]]
             todos.append({

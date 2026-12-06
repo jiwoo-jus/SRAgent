@@ -337,7 +337,7 @@ whole route above: rules, title/abstract, full text. A record found this way car
    and rows, and their risk of bias, and nothing else. One more call covers the groups not pooled (`SYNTH_UNPOOLED`:
    studies counted by direction). Each statement keeps what it was written from (`basis`).
 3. **A pooled group's sentence by rule:** a group without a statement gets one written by rule (`pooled_sentence`).
-   It says when the interval includes no effect and how many studies count as high risk of bias.
+   It says when the interval includes no effect and how many studies the high-risk-of-bias sensitivity analysis leaves out, by its rule in words (`columns.risk_of_bias_high`; with domains, not the overall rating).
 
 **Without a plan:** one call (`SYNTH`) over the extraction table and the risk-of-bias ratings; statements one claim
 at a time, at most six citations each.
@@ -345,11 +345,14 @@ at a time, at most six citations each.
 **Every statement is then checked and repaired:**
 
 - **Check** (`SYNTH_VERIFY`, the synthesis verifier): against exactly what it was written from; a statement that says
-  something is absent is checked against every included study. Verdicts: supported, partially supported,
-  unsupported, overgeneralization. A statement resting on a study read only from its abstract must say so.
-- **Repair** (`pipeline.repair_synthesis`): one round. A faulted statement is narrowed by the writer
-  (`SYNTH_REPAIR`) and checked again; one with no supported version is retired; one still faulted keeps its flag for
-  a person. `repaired_from` keeps the original.
+  something is absent is checked against every included study. It returns errors (a number, count, weight, dose,
+  direction or study the data contradict or do not contain; abstract-only data presented as a full-text finding)
+  and notes (scope broader than the data, omissions, wording, interpretation), with a verdict (supported,
+  partially supported, unsupported) and overgeneralization yes/no. Only errors raise a flag for a person; notes are
+  shown beside the statement. Checking again closes the check's earlier flag.
+- **Repair** (`pipeline.repair_synthesis`): one round, for statements with errors. The writer fixes them against
+  what the statement rests on now (`SYNTH_REPAIR`) and the statement is checked again; one with no supported
+  version is retired; an error still found keeps its flag for a person. `repaired_from` keeps the original.
 - **Citation guard, no model call:** an included study named in the text is added to its citations, and a citation
   of a study that is not included is dropped.
 
@@ -358,12 +361,14 @@ call):
 
 - a statement that quotes the estimate is rewritten from the new result;
 - one that does not keeps its words and rests on the new result;
-- both are checked again;
+- both are checked again, and one the check finds an error in (its words no longer fit the new result) is
+  repaired;
 - a statement a person edited gets a flag instead of a rewrite, and so does one whose group is no longer pooled.
 
 A newly included study is taken in by `SYNTH_INTEGRATE`, which sees only the studies with rows in the same outcome
 groups (`related_studies`). A changed pooling plan makes the statements out of date with "write the synthesis
-again" (`synthesis.write` with `rewrite`); `synthesis.verify` checks the statements not checked yet.
+again" (`synthesis.write` with `rewrite`); `synthesis.verify` checks the statements not checked yet and repairs
+those with errors.
 
 `pipeline.wait_for_pdfs`: the first synthesis waits until every requested full text is supplied or declared not
 obtainable. An existing synthesis is never held back.

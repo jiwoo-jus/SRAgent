@@ -346,6 +346,16 @@ def _high_risk(rob: dict | None, rule) -> bool:
     return rob["data"].get("overall") == rule
 
 
+def high_risk_rule(rule) -> str:
+    """columns.risk_of_bias_high in words: which studies the sensitivity analysis "without high risk of bias" leaves
+    out. With domains it is not the overall rating, which also counts the domains about how well a study applies."""
+    if isinstance(rule, dict):
+        doms = [str(d).replace("_", " ") for d in rule.get("domains") or []]
+        j = rule.get("judgment", "high")
+        return f"rated {j} in at least one of {', '.join(doms)}" if doms else f"rated {j} in any domain"
+    return f"rated {rule} overall"
+
+
 def _label(rec: dict) -> str:
     a = re.split(r"[,;]", str(rec.get("authors") or ""))[0].strip()
     return f"{a.split()[0] if a else rec.get('pmid') or '?'} {rec.get('year') or ''}".strip()
@@ -408,6 +418,8 @@ def analyse(ctx) -> dict:
             s.update(ratio=math.exp(s["yi"]), ratio_ci=[math.exp(s["yi"] - 1.959964 * math.sqrt(s["vi"])),
                                                         math.exp(s["yi"] + 1.959964 * math.sqrt(s["vi"]))])
         out = {"group": dict(zip(gb, g)), "measure": measure, "k": len(studies), "studies": studies, "pooled": None, "sensitivity": {}}
+        if high:
+            out["high_risk_rule"] = high_risk_rule(high)
         if len(studies) >= kmin:
             out["pooled"] = pool([(s["yi"], s["vi"]) for s in studies])
             for s, wt in zip(studies, out["pooled"].pop("weights")):
@@ -523,6 +535,9 @@ def write(ctx) -> dict:
                  f"| {P['i2']:.0f}% | {f'{pr[0]:.2f}–{pr[1]:.2f}' if pr else P.get('prediction_note', '')} | {br(g['sensitivity'].get('reported numbers only'))} "
                  f"| {br(g['sensitivity'].get('without high risk of bias'))} |")
     few = [g for g in res["groups"] if not g["pooled"]]
+    rule = next((g["high_risk_rule"] for g in res["groups"] if g.get("high_risk_rule")), None)
+    if rule:
+        L += ["", f"Without high risk of bias: the studies {rule} are left out."]
     L += ["", f"Not pooled (fewer than {res['min_studies']} studies): {len(few)} groups, "
           + "; ".join(" · ".join(g["group"].values()) + f" ({g['k']})" for g in few[:40]) + ("; …" if len(few) > 40 else ""),
           "", "Rows not used: " + "; ".join(f"{k}: {v}" for k, v in res["not_used"].items()) + "."]

@@ -192,7 +192,7 @@ def evidence_text(ctx: Ctx, max_chars_per_study: int = 0) -> str:
     for n in st.by_type("synthesis", active_only=True):
         v = n["data"].get("verification") or {}
         block = [f"[{n['data']['id']}] cites={n['data']['cites']} scope={n['data'].get('scope', '')} "
-                 f"self-check={v.get('support', 'n/a')}",
+                 f"self-check={v.get('support', 'n/a')} errors={len(v.get('errors') or [])} notes={len(v.get('notes') or [])}",
                  "    populations of cited studies: " + cited_populations(ctx, n["data"]["cites"]),
                  "    cited values (what the statement must not go beyond):"]
         for c in n["data"]["cites"]:          # the cited studies' extracted values, so the claim can be checked here
@@ -821,7 +821,11 @@ def report_html(ctx: Ctx) -> str:
     from .. import meta as _meta
     mplan = _meta.plan_of(ctx.topic)
     H.append("<h3>1.6 Synthesis</h3><p class='prose'>Findings were summarised narratively. Each statement cites the included studies it rests on"
-             + (" and was checked automatically against the extracted data of those studies (supported, partially supported or unsupported)."
+             + (" and was checked automatically against the data it was written from (supported, partially supported or unsupported). "
+                + ("What the data contradict or do not contain counted as an error: the statement was revised once and checked again, and an "
+                   "error still found went to a reviewer. " if ctx.cfg["pipeline"].get("repair_synthesis", True) else
+                   "What the data contradict or do not contain counted as an error and went to a reviewer. ")
+                + "Other remarks of the check (scope, omissions, wording) are shown beside the statement."
                 if any((n["data"].get("verification") or {}).get("support") for n in syn) else
                 "; the automated check of each statement against those data has not been run.")
              + "</p>")
@@ -926,8 +930,13 @@ def report_html(ctx: Ctx) -> str:
                        f"{_e((((st.get(f'ext:{c}') or {}).get('data') or {}).get('fields', {}).get(pfield) or {}).get('value', 'NR'))}</div>"
                        for c in d.get("cites", []))
         H.append(f"<div class='stmt' id='{_e(n['id'])}'><p><span class='sid'>{_e(d['id'])}</span>{_e(d['text'])} {_cite(d.get('cites', []), num)}</p>"
-                 f"<div class='smeta'>Automated check: {_badge(v.get('support', 'unchecked'))} · Scope: {_e(d.get('scope') or 'not stated')} · version {n['version']}</div>"
-                 + _flags(n, _derived) + f"<details><summary>Populations of the cited studies (scope check)</summary>{pops}</details>"
+                 f"<div class='smeta'>Automated check: {_badge(v.get('support', 'unchecked'))}"
+                 + (f" · {len(v['notes'])} note{'s' if len(v['notes']) != 1 else ''}" if v.get("notes") else "")
+                 + f" · Scope: {_e(d.get('scope') or 'not stated')} · version {n['version']}</div>"
+                 + _flags(n, _derived)
+                 + (f"<details><summary>Notes from the check (not errors)</summary><ul>"
+                    + "".join(f"<li>{_e(x)}</li>" for x in v["notes"]) + "</ul></details>" if v.get("notes") else "")
+                 + f"<details><summary>Populations of the cited studies (scope check)</summary>{pops}</details>"
                  + _fbbox(n["id"]) + "</div>")
 
     # ---------------- references

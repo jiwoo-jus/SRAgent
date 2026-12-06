@@ -37,7 +37,8 @@ ROB = _obj(domains=_list(_obj(domain=STR, judgment=_JUDGMENT, rationale=STR, evi
            doubts=_list(_obj(domain=STR, reason=STR)))
 ROB_VERIFY = _obj(decided=BOOL, overall=_JUDGMENT, explanation=STR,
                   domains=_list(_obj(domain=STR, judgment=_JUDGMENT, agree=BOOL, rationale=STR, evidence=_EVIDENCE)))
-SYNTH_VERIFY = _obj(support=_enum("supported", "partially_supported", "unsupported"), issues=_list(STR), overgeneralization=BOOL)
+SYNTH_VERIFY = _obj(support=_enum("supported", "partially_supported", "unsupported"), errors=_list(STR), notes=_list(STR),
+                    overgeneralization=BOOL)
 AUDIT = _obj(suspects=_list(_obj(id=STR, why=STR)))
 AUDIT_VERIFY = _obj(verdict=_enum("correct", "wrong", "unclear"), explanation=STR, evidence=_EVIDENCE, value=STR)
 

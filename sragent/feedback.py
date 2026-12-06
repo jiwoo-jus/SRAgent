@@ -482,10 +482,10 @@ def _check_one(sb: Ctx, node_id: str, before, tp: str) -> list[str]:
     elif n["type"] == "synthesis":
         d = n["data"]
         r = verifier(sb).chat(sb.msgs(prompts.SYNTH_VERIFY.format(sid=d["id"], text=d["text"],
-                                                                 evidence=synthesis.statement_evidence(sb, d["cites"]))),
+                                                                 evidence=synthesis.statement_evidence(sb, d["cites"], d["text"], d.get("basis", "")))),
                               tag=f"{tp}_check", schema=schemas.SYNTH_VERIFY)
-        if r.get("support") in ("unsupported", "partially_supported") or r.get("overgeneralization"):
-            issues.append(f"{r.get('support')}; overgeneralization={r.get('overgeneralization')}; {'; '.join(r.get('issues') or [])}")
+        if synthesis.has_errors(r):       # notes (scope, omissions, wording) do not send a revision back
+            issues.append("; ".join(r.get("errors") or ["the core claim is not in the cited data"]))
     return issues
 
 

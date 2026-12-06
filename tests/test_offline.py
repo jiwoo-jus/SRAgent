@@ -1754,25 +1754,36 @@ def test_first_extraction_set_aside_by_the_eligibility_check_does_not_crash(tmp_
     assert any(c["node"] == "elig:1002" and c["after"]["decision"] == "exclude" for c in ecs["changes"])
 
 
-def test_faulted_synthesis_statements_get_one_repair_round(tmp_path):
-    """A statement the self-check faults is repaired once by the stage model (narrowed to what the cited data show)
-    and checked again; one the data cannot support at all is retired. Supported statements are left alone."""
+def test_synthesis_check_repairs_errors_and_keeps_notes(tmp_path):
+    """A statement the check finds an error in is repaired once by the stage model and checked again; one the data
+    cannot support at all is retired. A statement with notes only (scope, omissions) is neither repaired nor
+    flagged: the notes stay with its check. Checking again replaces the earlier flag instead of adding one."""
     import re as _re
     from sragent import pipeline
+    from sragent.stages import synthesis
 
     def checking(messages, mode):
         u = messages[-1]["content"]
         if "Check whether a synthesis statement is supported" in u:
+            if "Changed" in u:
+                return json.dumps({"support": "partially_supported", "errors": ["says 14, the data say 12"], "notes": [],
+                                   "overgeneralization": False})
             if "[S1]" in u and "Repaired" not in u:
-                return json.dumps({"support": "partially_supported", "issues": ["broader than the data"], "overgeneralization": True})
+                return json.dumps({"support": "partially_supported", "errors": ["says 12 participants, the data say 10"],
+                                   "notes": ["broader than the data"], "overgeneralization": True})
             if "[S2]" in u:
-                return json.dumps({"support": "unsupported", "issues": ["no study reports this"], "overgeneralization": False})
-            return json.dumps({"support": "supported", "issues": [], "overgeneralization": False})
+                return json.dumps({"support": "unsupported", "errors": ["no study reports this"], "notes": [],
+                                   "overgeneralization": False})
+            if "[S3]" in u:
+                return json.dumps({"support": "supported", "errors": [], "notes": ["adults only in two of the studies"],
+                                   "overgeneralization": True})
+            return json.dumps({"support": "supported", "errors": [], "notes": [], "overgeneralization": False})
         if "Rewrite the statement so that the cited data support" in u:
             if "[S2]" in u:
                 return json.dumps({"retire": True, "why": "nothing in the data"})
+            assert "says 12 participants, the data say 10" in u and "broader than the data" in u
             cites = _re.search(r"CITED STUDIES: (.*)", u).group(1).split(", ")
-            return json.dumps({"text": "Repaired statement 1: 12 participants in adults.", "cites": cites[:1], "scope": "adults"})
+            return json.dumps({"text": "Repaired statement 1: 10 participants in adults.", "cites": cites[:1], "scope": "adults"})
         return mock_fn(messages, mode)
 
     ctx = make_ctx(tmp_path)
@@ -1780,14 +1791,20 @@ def test_faulted_synthesis_statements_get_one_repair_round(tmp_path):
     ctx.hub._clients.clear()
     pipeline.run(ctx)
     st = ctx.store
+    open_check = lambda n: [f for f in n["flags"] if f["status"] == "open" and f["source"] == "synthesis_verify"]
     s1 = st.get("syn:S1")
     assert s1["status"] == "active" and s1["data"]["text"].startswith("Repaired") and s1["data"]["repaired_from"]["text"]
-    assert s1["data"]["verification"]["support"] == "supported"
-    assert not [f for f in s1["flags"] if f["status"] == "open" and f["source"] == "synthesis_verify"]
+    assert s1["data"]["verification"]["support"] == "supported" and not open_check(s1)
     assert st.get("syn:S2")["status"] == "retired"
-    assert st.get("syn:S3")["status"] == "active" and "repaired_from" not in st.get("syn:S3")["data"]
+    s3 = st.get("syn:S3")
+    assert s3["status"] == "active" and "repaired_from" not in s3["data"] and not open_check(s3)
+    assert s3["data"]["verification"]["notes"] == ["adults only in two of the studies"]
     rows = [json.loads(l) for l in (ctx.run_dir / "usage.jsonl").read_text().splitlines()]
     assert sum(r["tag"] == "synthesis_repair" for r in rows) == 2 and sum(r["tag"] == "synthesis_verify_repair" for r in rows) == 1
+    s3["data"]["text"] = "Changed statement 3: 14 participants."
+    synthesis.verify_one(ctx, "syn:S3")
+    synthesis.verify_one(ctx, "syn:S3")
+    assert len(open_check(st.get("syn:S3"))) == 1 and "says 14, the data say 12" in open_check(st.get("syn:S3"))[0]["text"]
 
 
 def test_claim1_materials_fit_one_total_cap(monkeypatch):

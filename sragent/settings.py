@@ -110,9 +110,9 @@ SETTINGS: tuple[Setting, ...] = (
       choices=("off", "flagged"), suggest={"human_in_the_loop": "flagged"}),
     S("pipeline.verify_synthesis", True, "bool", "checks", "Check synthesis statements",
       "Every synthesis statement is checked against the data it cites."),
-    S("pipeline.repair_synthesis", True, "bool", "checks", "Repair faulted statements",
-      "One repair round: a statement the check faulted is narrowed to what the data show, checked again, and retired "
-      "if still unsupported."),
+    S("pipeline.repair_synthesis", True, "bool", "checks", "Repair statements with errors",
+      "One repair round: a statement the check found an error in (not only notes) is fixed against what the data show, "
+      "checked again, and retired if still unsupported; an error still found goes to Needs you."),
     S("pipeline.stage_audits", [], "multi", "checks", "Stage audits",
       "After these stages the verifier looks across their outputs for the ones that look wrong together (screen: "
       "exclusions that may be eligible; extract: values unlike the others), and reads each suspect again.",
