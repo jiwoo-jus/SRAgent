@@ -56,7 +56,7 @@ const JLAB = {low:"Low", some_concerns:"Some concerns", high:"High", unclear:"Un
 const human = s => { s = String(s||"").replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
 function fmtT(ts){ if (!ts) return ""; const d = new Date(ts*1000); return d.toLocaleDateString(undefined,{month:"short",day:"numeric"})+" "+d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"}); }
 function fmtDur(s){ s = Math.max(0, Math.round(s)); return s < 60 ? s + "s" : s < 3600 ? Math.floor(s/60) + "m " + (s%60) + "s" : Math.floor(s/3600) + "h " + Math.floor(s%3600/60) + "m"; }
-const usd = (v, d) => v == null ? "" : "$" + Number(v).toFixed(d ?? 2);
+const usd = (v, d) => v == null ? "" : Number(v) > 0 && Number(v) < 0.5 * 10 ** -(d ?? 2) ? "<$" + (10 ** -(d ?? 2)).toFixed(d ?? 2) : "$" + Number(v).toFixed(d ?? 2);   // a cost under a cent is not free
 function msg(el, r){ const m = typeof el === "string" ? document.getElementById(el) : el; if (m) m.innerHTML = r.ok ? `<span class="saved">${ic("check","sm")} ${esc(r.message||"saved")}</span>` : `<span class="err">${esc(r.message||r.error||"failed")}</span>`; }
 function toast(text, bad){
   const t = document.createElement("div"); t.className = "toast" + (bad ? " err" : "");
@@ -520,7 +520,7 @@ function searchCard(t){
         <div class="row" style="gap:8px;margin-top:6px"><button class="btn" onclick="ssCount()">Count on PubMed</button>${t.draft && t.draft.query === SS.custom.trim() ? `<span class="small"><b>${fmt(t.draft.count)}</b> hits</span>` : ""}</div></div>
     </div>
     <div class="card-f"><button class="btn primary" onclick="ssConfirm()" ${selected && !SS.busy ? "" : "disabled"}>${ic("check","sm")} Confirm this query</button>
-      <span class="hint grow">${conf ? "Confirming again replaces the confirmed query." : "The search runs with the confirmed query; without one it runs the agent's."}</span><span id="m-search" class="msg"></span></div></div></div>`;
+      <span class="hint grow">${conf ? "Confirming again replaces the confirmed query." : t.required ? "The search runs only with a confirmed query." : "The search runs with the confirmed query; without one it runs the agent's."}</span><span id="m-search" class="msg"></span></div></div></div>`;
 }
 function searchRanCard(t){
   const fmt = n => n == null ? "–" : Number(n).toLocaleString();

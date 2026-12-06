@@ -75,12 +75,13 @@ async function costQuestion(name, args, label){
   if (!e || !e.budget || e.budget.error) return `${head} It may make model calls. Start it?`;
   const room = `Budget left: ${usd(e.room_total_usd)} of the ${usd(e.budget.total_usd)} total.`;
   if (!e.known) return `${head} It makes model calls (no estimate for this kind of job). ${room}\n\nStart it?`;
-  if (!e.calls) return `${head} No model calls are expected: nothing is left to do with a model up to this stage.\n\nStart it?`;
+  const wait = e.waits ? `\n\n⚠ ${e.waits}` : "";
+  if (!e.calls) return `${head} No model calls are expected: nothing is left to do with a model up to this stage.${wait}\n\nStart it?`;
   const lines = (e.stages || []).map(x => `  ${x.label}: about ${usd(x.usd)}` + (x.limit_usd != null
       ? ` (limit ${usd(x.limit_usd)}, ${usd(Math.max(0, x.room_usd))} left)${x.fits ? "" : "  ⚠ may not fit"}` : ""));
   const warn = !e.fits_total || (e.stages || []).some(x => !x.fits)
       ? "\n\n⚠ This may not fit the budget. It will stop cleanly at the limit and keep what it finished; raise the limit and Resume to continue." : "";
-  return `${head} About ${e.calls} model calls, estimated ${usd(e.total_usd)} (${usd(e.range_usd[0])}–${usd(e.range_usd[1])}).\n${lines.join("\n")}\n${room}${warn}\n\nStart it?`;
+  return `${head} About ${e.calls} model call${e.calls === 1 ? "" : "s"}, estimated ${usd(e.total_usd)} (${usd(e.range_usd[0])}–${usd(e.range_usd[1])}).\n${lines.join("\n")}\n${room}${warn}${wait}\n\nStart it?`;
 }
 async function runOp(name, args, label, extra){   // extra: {agent} a model picked for this one job
   await loadOps();

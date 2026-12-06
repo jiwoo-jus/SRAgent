@@ -100,13 +100,14 @@ def enabled(ctx: Ctx) -> list[str]:
     return [s["key"] for s in REGISTRY if s["key"] not in skip]
 
 
-def _waiting_for_search(ctx: Ctx) -> bool:
+def search_waits(cfg: dict, st) -> bool:
     """pipeline.confirm_search: the search runs only with a query the review team confirmed (Search page: the agent's
     query, alternatives with their PubMed counts, changes asked in plain words). Once the search exists, nothing waits."""
-    st = ctx.store
-    if not ctx.cfg["pipeline"].get("confirm_search") or st.get("search"):
-        return False
-    if review_state.confirmed_query(st):
+    return bool(cfg["pipeline"].get("confirm_search")) and not st.get("search") and not review_state.confirmed_query(st)
+
+
+def _waiting_for_search(ctx: Ctx) -> bool:
+    if not search_waits(ctx.cfg, ctx.store):
         return False
     ctx.save()
     ctx.log("[pipeline] the search waits for a confirmed query (pipeline.confirm_search): choose or write one on the "

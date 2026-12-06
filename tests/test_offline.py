@@ -2001,6 +2001,8 @@ def test_search_strategy_is_chosen_with_the_review_team(tmp_path, monkeypatch):
     pipeline.run(ctx)                                            # stops before the search: no confirmed query yet
     st = ctx.store
     assert st.get("protocol") and st.get("search") is None
+    from sragent.estimate import remaining_calls
+    assert pipeline.search_waits(ctx.cfg, st) and not sum(remaining_calls(ctx, None, "report").values())   # a run now stops: nothing to pay
     t = next(x for x in todos.build(ctx) if x["kind"] == "search")
     assert t["required"] and not t["variants"]
     assert "Choose the search strategy" in todos.next_action(ctx, todos.build(ctx), False, 0)["text"] or True
@@ -2019,6 +2021,8 @@ def test_search_strategy_is_chosen_with_the_review_team(tmp_path, monkeypatch):
     assert state.strategy(st)["chat"][-1]["query"] == r["query"]
     c = search.confirm_query(ctx, r["query"], note="team choice")
     assert c["count"] == r["count"] and state.confirmed_query(st)["query"] == r["query"]
+    left = remaining_calls(ctx, None, "search")
+    assert not pipeline.search_waits(ctx.cfg, st) and not left.get("search")   # the confirmed query runs without a model call
     pipeline.run(ctx)                                            # now the search runs, with the confirmed query
     sn = st.get("search")["data"]
     assert sn["query"] == r["query"] and sn["query_source"] == "confirmed by the review team" and sn["confirmed"]["note"] == "team choice"

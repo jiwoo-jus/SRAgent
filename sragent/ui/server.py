@@ -906,6 +906,10 @@ class App:
             (o.stage if o is not None and op.endswith(".run") and o.stage in stagespec.BY_KEY else None)
         if until:   # a stage's Run: the pipeline up to that stage
             ctx = self.ctx()
+            from ..pipeline import STAGES, search_waits
+            if search_waits(ctx.cfg, ctx.store) and STAGES.index(until) >= STAGES.index("search"):
+                out["waits"] = ("The search waits for a confirmed query (pipeline.confirm_search): confirm one under "
+                                "Search strategy on the Search page. Until then a run stops before the search.")
             calls = remaining_calls(ctx, None, until)
             est = estimate_stages(calls, self.cfg, history(self.run_dir.parent), _sizes(self.ctx()))
             per: dict[str, float] = {}
